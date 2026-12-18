@@ -90,7 +90,7 @@ func timeBinding(_ get: @escaping () -> String, _ set: @escaping (String) -> Voi
     Binding(
         get: { DailyFormat.date(DailyFormat.key(Date()), minute: DailyFormat.minutes(get())) },
         set: { d in
-            var c = Calendar(identifier: .gregorian); c.timeZone = .current
+            var c = Calendar(identifier: .gregorian); c.timeZone = DailyFormat.tz
             let x = c.dateComponents([.hour, .minute], from: d)
             set(String(format: "%02d:%02d", x.hour ?? 0, x.minute ?? 0))
         })

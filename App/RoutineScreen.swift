@@ -226,7 +226,7 @@ let weekdayNames = ["Неділя", "Понеділок", "Вівторок", "�
 
 struct MealsView: View {
     @EnvironmentObject var model: AppModel
-    @State private var dow = Calendar.current.component(.weekday, from: Date()) - 1
+    @State private var dow = DailyFormat.calendar.component(.weekday, from: Date()) - 1
 
     var body: some View {
         let m = model.engine.meals(dow: dow)

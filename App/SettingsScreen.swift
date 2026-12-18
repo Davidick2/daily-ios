@@ -45,7 +45,7 @@ struct SettingsScreen: View {
                 }
                 Section {
                     LabeledContent("Версія", value: "Daily " + DailyShared.version + " (" + (Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "") + ")")
-                    LabeledContent("Часовий пояс", value: TimeZone.current.identifier)
+                    LabeledContent("Часовий пояс", value: DailyFormat.tz.identifier)
                     Text("Працює без інтернету. Без аналітики, реклами, підписок і серверів.").font(.footnote).foregroundStyle(.secondary)
                     if !model.engine.loadNote.isEmpty { Text(model.engine.loadNote).font(.footnote) }
                     Button("Скинути всі дані", role: .destructive) { confirmReset = true }

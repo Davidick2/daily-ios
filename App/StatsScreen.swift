@@ -12,7 +12,7 @@ struct StatsScreen: View {
         NavigationStack {
             let _ = model.tick
             let to = model.todayKey
-            let from = DailyFormat.key(Calendar.current.date(byAdding: .day, value: range == .day ? 0 : range == .week ? -6 : -29, to: Date()) ?? Date())
+            let from = DailyFormat.key(DailyFormat.calendar.date(byAdding: .day, value: range == .day ? 0 : range == .week ? -6 : -29, to: Date()) ?? Date())
             let s = model.engine.stats(from: from, to: to)
             ScrollView {
                 VStack(spacing: 16) {
@@ -97,7 +97,7 @@ struct StatTile: View {
 struct HistoryView: View {
     @EnvironmentObject var model: AppModel
     var body: some View {
-        let s = model.engine.stats(from: DailyFormat.key(Calendar.current.date(byAdding: .day, value: -400, to: Date()) ?? Date()), to: model.todayKey)
+        let s = model.engine.stats(from: DailyFormat.key(DailyFormat.calendar.date(byAdding: .day, value: -400, to: Date()) ?? Date()), to: model.todayKey)
         List {
             ForEach((s?.series ?? []).reversed()) { x in
                 Button {

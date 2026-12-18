@@ -42,7 +42,7 @@ final class NotificationScheduler {
             if let t, abs(t.timeIntervalSince(at)) < 30, p.content.title == n.title, p.content.body == n.body { same.insert(p.identifier) } else { drop.append(p.identifier) }
         }
         if !drop.isEmpty { center.removePendingNotificationRequests(withIdentifiers: drop) }
-        var cal = Calendar(identifier: .gregorian); cal.timeZone = .current
+        var cal = Calendar(identifier: .gregorian); cal.timeZone = DailyFormat.tz
         for n in want where !same.contains(n.id) {
             let c = UNMutableNotificationContent()
             c.title = n.title
@@ -51,7 +51,8 @@ final class NotificationScheduler {
             c.threadIdentifier = "daily." + n.cat
             c.userInfo = ["block": n.block, "key": String(n.id.split(separator: ".").dropFirst().first ?? "")]
             if !n.block.isEmpty && n.cat != "wake" { c.categoryIdentifier = Self.category }
-            let comps = cal.dateComponents([.year, .month, .day, .hour, .minute], from: DailyFormat.fromMs(n.at))
+            var comps = cal.dateComponents([.year, .month, .day, .hour, .minute], from: DailyFormat.fromMs(n.at))
+            comps.timeZone = DailyFormat.tz
             let req = UNNotificationRequest(identifier: n.id, content: c, trigger: UNCalendarNotificationTrigger(dateMatching: comps, repeats: false))
             try? await center.add(req)
         }

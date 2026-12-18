@@ -26,6 +26,9 @@ jobs:
           if [ -n "$XC" ]; then sudo xcode-select -s "$XC"; fi
           xcodebuild -version
 
+      - name: Test in Apple's JavaScriptCore with a different system time zone
+        run: TZ=UTC swift tools/test-jsc.swift
+
       - name: Generate the Xcode project
         run: |
           brew install xcodegen

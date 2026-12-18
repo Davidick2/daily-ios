@@ -13,7 +13,7 @@ struct DailyEntry: TimelineEntry {
 }
 
 /// Знімки на 26 годин наперед: новий запис щоразу, коли змінюється поточна справа.
-/// Перехід після опівночі та зміна літнього часу йдуть з рушія (Europe/Madrid за годинником iPhone).
+/// Перехід після опівночі та зміна літнього часу обчислюються в Europe/Madrid.
 struct DailyProvider: TimelineProvider {
     func placeholder(in context: Context) -> DailyEntry { DailyEntry(date: Date(), v: nil, next: 3, button: true) }
 
@@ -93,7 +93,7 @@ struct DoneButton: View {
 }
 
 func dayHeader(_ d: Date) -> String {
-    let f = DateFormatter(); f.locale = DailyFormat.uk; f.dateFormat = "EEE, d MMM"
+    let f = DateFormatter(); f.locale = DailyFormat.uk; f.timeZone = DailyFormat.tz; f.dateFormat = "EEE, d MMM"
     return f.string(from: d).uppercased()
 }
 

@@ -16,11 +16,20 @@ function DailyEngine() {
   const m = s => { const p = String(s).split(':'); return +p[0] * 60 + +(p[1] || 0); };
   const p2 = n => String(n).padStart(2, '0');
   const hm = x => { x = ((Math.round(x) % 1440) + 1440) % 1440; return p2(Math.floor(x / 60)) + ':' + p2(x % 60); };
-  const keyOf = d => d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate());
-  const dateAt = (key, min) => { const p = key.split('-'); return new Date(+p[0], +p[1] - 1, +p[2], 0, min, 0); };
-  const minOf = d => d.getHours() * 60 + d.getMinutes();
-  const addDays = (key, n) => { const p = key.split('-'); return keyOf(new Date(+p[0], +p[1] - 1, +p[2] + n, 12)); };
-  const dowOf = key => dateAt(key, 720).getDay();
+  const clock = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Madrid', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
+  const civil = d => Object.fromEntries(clock.formatToParts(d).filter(p => p.type !== 'literal').map(p => [p.type, Number(p.value)]));
+  const localUTC = d => { const p = civil(d); return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second); };
+  const keyOf = d => { const p = civil(d); return p.year + '-' + p2(p.month) + '-' + p2(p.day); };
+  const dateAt = (key, min) => {
+    const p = key.split('-'), nominal = Date.UTC(+p[0], +p[1] - 1, +p[2], 0, min);
+    const before = nominal - 12 * 3600000, after = nominal + 12 * 3600000;
+    const candidates = [before, after].map(t => nominal - (localUTC(new Date(t)) - t));
+    const valid = candidates.filter(t => localUTC(new Date(t)) === nominal);
+    return new Date(valid.length ? Math.min(...valid) : Math.max(...candidates));
+  };
+  const minOf = d => { const p = civil(d); return p.hour * 60 + p.minute; };
+  const addDays = (key, n) => { const p = key.split('-'); return new Date(Date.UTC(+p[0], +p[1] - 1, +p[2] + n, 12)).toISOString().slice(0, 10); };
+  const dowOf = key => new Date(key + 'T12:00:00Z').getUTCDay();
   const fmt1 = x => String(Math.round(x)).replace('.', ',');
   const dur = n => { n = Math.max(0, Math.round(n)); return n < 60 ? n + ' хв' : Math.floor(n / 60) + ' год' + (n % 60 ? ' ' + n % 60 + ' хв' : ''); };
   const clone = o => JSON.parse(JSON.stringify(o));

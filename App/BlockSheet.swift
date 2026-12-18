@@ -88,7 +88,7 @@ struct BlockSheet: View {
                         ToolbarItem(placement: .cancellationAction) { Button("Скасувати") { showMove = false } }
                         ToolbarItem(placement: .confirmationAction) {
                             Button("Перенести") {
-                                var c = Calendar(identifier: .gregorian); c.timeZone = .current
+                                var c = Calendar(identifier: .gregorian); c.timeZone = DailyFormat.tz
                                 let x = c.dateComponents([.hour, .minute], from: moveTo)
                                 model.act(ActionSpec(id: "move", arg: b.id, to: (x.hour ?? 0) * 60 + (x.minute ?? 0)))
                                 showMove = false

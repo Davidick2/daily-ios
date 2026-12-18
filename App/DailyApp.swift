@@ -40,6 +40,7 @@ struct DailyApp: App {
         WindowGroup {
             RootView()
                 .environmentObject(model)
+                .environment(\.timeZone, DailyFormat.tz)
                 .preferredColorScheme(model.theme)
                 .tint(.primary)
                 .onOpenURL { model.open(url: $0) }

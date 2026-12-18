@@ -31,6 +31,8 @@ WidgetKit використовує системне оновлення тайм�
 ```sh
 TZ=Europe/Madrid node tools/test-native.mjs
 TZ=Europe/Madrid node tools/check-contract.mjs
+# macOS: test the same suite in Apple's system JavaScriptCore
+TZ=UTC swift tools/test-jsc.swift
 ```
 
 Фізичний iPhone потрібен для перевірки підпису, App Groups, сповіщень, інтерактивних віджетів і Live Activities.

@@ -94,7 +94,7 @@ var N = (function () {
   function month(y, m0) {
     var out = [], ev = db.cfg.calendar.events || [];
     for (var d = 1; d <= 31; d++) {
-      var dt = new Date(y, m0, d, 12); if (dt.getMonth() !== m0) break; var key = E.keyOf(dt), i = info(key);
+      var dt = new Date(Date.UTC(y, m0, d, 12)); if (dt.getUTCMonth() !== m0) break; var key = dt.toISOString().slice(0, 10), i = info(key);
       var sp = E.session(db, key, 'spanish'), gy = E.session(db, key, 'gym'), L = E.lessons(db, key);
       out.push({ key: key, info: i, events: ev.filter(function (x) { return x.date === key; }).map(function (x) { return x.name; }),
         own: (db.state.events || []).filter(function (x) { return E.evOn(x, key); }).map(function (x) { return { id: x.id, name: x.name, s: x.s, e: x.e }; }),

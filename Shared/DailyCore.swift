@@ -127,23 +127,26 @@ final class DataStore {
 enum DailyFormat {
     static let tz = TimeZone(identifier: "Europe/Madrid") ?? .current
     static let uk = Locale(identifier: "uk_UA")
+    static var calendar: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = tz
+        return calendar
+    }
 
     static func key(_ d: Date) -> String {
-        var c = Calendar(identifier: .gregorian); c.timeZone = .current
+        let c = calendar
         let x = c.dateComponents([.year, .month, .day], from: d)
         return String(format: "%04d-%02d-%02d", x.year ?? 2000, x.month ?? 1, x.day ?? 1)
     }
     static func date(_ key: String, minute: Int = 720) -> Date {
         let p = key.split(separator: "-").compactMap { Int($0) }
-        var c = Calendar(identifier: .gregorian); c.timeZone = .current
-        let base = c.date(from: DateComponents(year: p.count > 0 ? p[0] : 2000, month: p.count > 1 ? p[1] : 1, day: p.count > 2 ? p[2] : 1)) ?? Date()
-        return c.date(byAdding: .minute, value: minute, to: base) ?? base
+        return calendar.date(from: DateComponents(year: p.count > 0 ? p[0] : 2000, month: p.count > 1 ? p[1] : 1, day: p.count > 2 ? p[2] : 1, hour: minute / 60, minute: minute % 60)) ?? Date()
     }
     static func ms(_ d: Date) -> Double { (d.timeIntervalSince1970 * 1000).rounded() }
     static func fromMs(_ x: Double) -> Date { Date(timeIntervalSince1970: x / 1000) }
     static func hm(_ x: Double) -> String { hm(fromMs(x)) }
     static func hm(_ d: Date) -> String {
-        let f = DateFormatter(); f.locale = uk; f.dateFormat = "HH:mm"; return f.string(from: d)
+        let f = DateFormatter(); f.locale = uk; f.timeZone = tz; f.dateFormat = "HH:mm"; return f.string(from: d)
     }
     static func hmMin(_ m: Int) -> String { String(format: "%02d:%02d", ((m % 1440) + 1440) % 1440 / 60, ((m % 1440) + 1440) % 1440 % 60) }
     static func minutes(_ s: String) -> Int {
@@ -151,11 +154,11 @@ enum DailyFormat {
         return (p.first ?? 0) * 60 + (p.count > 1 ? p[1] : 0)
     }
     static func title(_ d: Date) -> String {
-        let f = DateFormatter(); f.locale = uk; f.dateFormat = "EEEE, d MMMM"
+        let f = DateFormatter(); f.locale = uk; f.timeZone = tz; f.dateFormat = "EEEE, d MMMM"
         let s = f.string(from: d); return s.prefix(1).uppercased() + s.dropFirst()
     }
-    static func dayMonth(_ d: Date) -> String { let f = DateFormatter(); f.locale = uk; f.dateFormat = "d MMMM"; return f.string(from: d) }
-    static func monthYear(_ d: Date) -> String { let f = DateFormatter(); f.locale = uk; f.dateFormat = "LLLL yyyy"; let s = f.string(from: d); return s.prefix(1).uppercased() + s.dropFirst() }
+    static func dayMonth(_ d: Date) -> String { let f = DateFormatter(); f.locale = uk; f.timeZone = tz; f.dateFormat = "d MMMM"; return f.string(from: d) }
+    static func monthYear(_ d: Date) -> String { let f = DateFormatter(); f.locale = uk; f.timeZone = tz; f.dateFormat = "LLLL yyyy"; let s = f.string(from: d); return s.prefix(1).uppercased() + s.dropFirst() }
     static func dur(_ minutes: Int) -> String {
         let n = max(0, minutes)
         return n < 60 ? "\(n) хв" : "\(n / 60) год" + (n % 60 > 0 ? " \(n % 60) хв" : "")
@@ -453,7 +456,7 @@ final class Engine {
     }
     @discardableResult func applyAction(_ a: ActionSpec, at d: Date = Date()) -> String? {
         lock.lock(); defer { lock.unlock() }
-        return DataStore.shared.exclusive {
+        return DataStore.shared.exclusive { () -> String? in
             refreshIfNeeded()
             let message = act(a, at: d)
             return save() ? message : nil
@@ -476,7 +479,7 @@ final class Engine {
     func shopReset() { call("shopReset") }
     func importText(_ s: String) -> VResult? {
         lock.lock(); defer { lock.unlock() }
-        return DataStore.shared.exclusive {
+        return DataStore.shared.exclusive { () -> VResult? in
             refreshIfNeeded()
             // Файл даних Daily: стає початковими даними замість демо, відмітки й історія лишаються.
             if let d = s.data(using: .utf8), let o = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any],

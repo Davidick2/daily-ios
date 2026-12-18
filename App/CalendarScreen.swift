@@ -10,7 +10,7 @@ struct CalendarScreen: View {
     @State private var editing: VEvent?
     @State private var showVacation = false
 
-    private var cal: Calendar { var c = Calendar(identifier: .gregorian); c.timeZone = .current; c.firstWeekday = 2; return c }
+    private var cal: Calendar { var c = Calendar(identifier: .gregorian); c.timeZone = DailyFormat.tz; c.firstWeekday = 2; return c }
 
     var body: some View {
         NavigationStack {
@@ -83,7 +83,7 @@ struct MonthGrid: View {
     @Binding var selected: String
 
     var body: some View {
-        var c = Calendar(identifier: .gregorian); c.timeZone = .current
+        var c = Calendar(identifier: .gregorian); c.timeZone = DailyFormat.tz
         let y = c.component(.year, from: anchor), m = c.component(.month, from: anchor)
         let days = model.engine.month(year: y, month0: m - 1)
         let lead = days.first.map { ($0.info.dow + 6) % 7 } ?? 0
@@ -126,7 +126,7 @@ struct WeekStrip: View {
     @Binding var selected: String
 
     var body: some View {
-        var c = Calendar(identifier: .gregorian); c.timeZone = .current; c.firstWeekday = 2
+        var c = Calendar(identifier: .gregorian); c.timeZone = DailyFormat.tz; c.firstWeekday = 2
         let start = c.dateInterval(of: .weekOfYear, for: anchor)?.start ?? anchor
         let keys = (0..<7).map { DailyFormat.key(c.date(byAdding: .day, value: $0, to: start) ?? start) }
         return VStack(spacing: 8) {
