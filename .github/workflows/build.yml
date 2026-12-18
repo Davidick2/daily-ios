@@ -1,0 +1,65 @@
+name: Build Daily
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Test schedule engine and Swift data contract
+        run: |
+          TZ=Europe/Madrid node tools/test-native.mjs
+          TZ=Europe/Madrid node tools/check-contract.mjs
+
+      - name: Select Xcode
+        run: |
+          XC=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          if [ -n "$XC" ]; then sudo xcode-select -s "$XC"; fi
+          xcodebuild -version
+
+      - name: Generate the Xcode project
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      - name: Build (unsigned)
+        run: |
+          set -o pipefail
+          xcodebuild -project Daily.xcodeproj -scheme Daily -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build > build.log 2>&1 || { grep -E "error:|BUILD FAILED" build.log; exit 1; }
+          grep -E "warning: .*Daily|BUILD SUCCEEDED" build.log || true
+          test -d build/Build/Products/Release-iphoneos/Daily.app
+          test -d build/Build/Products/Release-iphoneos/Daily.app/PlugIns/DailyWidgets.appex
+
+      - name: Package IPA (ad-hoc signature with entitlements, re-signed by Sideloadly/AltStore)
+        run: |
+          APP=build/Build/Products/Release-iphoneos/Daily.app
+          codesign -f -s - --entitlements Config/DailyWidgets.entitlements "$APP/PlugIns/DailyWidgets.appex"
+          codesign -f -s - --entitlements Config/Daily.entitlements "$APP"
+          mkdir -p Payload && cp -R "$APP" Payload/
+          zip -qry Daily.ipa Payload
+          ls -la Daily.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Daily-ipa
+          path: Daily.ipa
+          retention-days: 14
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: build-log
+          path: build.log
+          retention-days: 7

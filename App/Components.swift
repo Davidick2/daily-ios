@@ -1,0 +1,97 @@
+import SwiftUI
+
+/// Картка: спокійна площина з тонкою межею, як у Reminders і Fitness.
+struct Card<Content: View>: View {
+    var padding: CGFloat = 16
+    @ViewBuilder var content: Content
+    var body: some View {
+        content
+            .padding(padding)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+    }
+}
+
+struct SectionTitle: View {
+    let text: String
+    var body: some View {
+        Text(text).font(.title3.weight(.semibold)).frame(maxWidth: .infinity, alignment: .leading).padding(.top, 8)
+    }
+}
+
+/// Кружок зі значком категорії; стан видно з форми, а не з кольору.
+struct BlockGlyph: View {
+    let symbol: String
+    let state: String
+    var size: CGFloat = 30
+    var body: some View {
+        ZStack {
+            Circle().fill(state == "now" ? Color.primary : Color(.tertiarySystemFill))
+            Image(systemName: state == "done" || state == "past" ? "checkmark" : state == "skipped" ? "forward.end" : symbol)
+                .font(.system(size: size * 0.42, weight: .semibold))
+                .foregroundStyle(state == "now" ? Color(.systemBackground) : state == "done" || state == "past" ? Color.secondary : Color.primary)
+        }
+        .frame(width: size, height: size)
+    }
+}
+
+struct StatusText: View {
+    let st: String
+    var body: some View {
+        let t: String = ["done": "Виконано", "skipped": "Пропущено", "overdue": "Не відмічено", "moved": "Перенесено", "cancelled": "Скасовано", "now": "Зараз"][st] ?? ""
+        if !t.isEmpty {
+            Text(t).font(.caption.weight(st == "now" ? .semibold : .regular)).foregroundStyle(st == "now" ? .primary : .secondary)
+        }
+    }
+}
+
+/// Кругова шкала прогресу дня.
+struct ProgressRing: View {
+    let value: Double
+    var line: CGFloat = 6
+    var body: some View {
+        ZStack {
+            Circle().stroke(Color.primary.opacity(0.12), lineWidth: line)
+            Circle().trim(from: 0, to: max(0.001, min(1, value)))
+                .stroke(Color.primary, style: StrokeStyle(lineWidth: line, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+        }
+        .animation(.smooth, value: value)
+    }
+}
+
+struct Pill: View {
+    let text: String
+    var symbol: String? = nil
+    var body: some View {
+        HStack(spacing: 4) {
+            if let s = symbol { Image(systemName: s).font(.caption2.weight(.semibold)) }
+            Text(text).font(.caption.weight(.medium))
+        }
+        .padding(.horizontal, 9).padding(.vertical, 4)
+        .background(Color(.tertiarySystemFill), in: Capsule())
+    }
+}
+
+struct EmptyNote: View {
+    let symbol: String
+    let text: String
+    var body: some View {
+        VStack(spacing: 10) {
+            Image(systemName: symbol).font(.largeTitle).foregroundStyle(.secondary)
+            Text(text).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity).padding(.vertical, 40)
+    }
+}
+
+/// Час у хвилинах ↔ Date для DatePicker.
+func timeBinding(_ get: @escaping () -> String, _ set: @escaping (String) -> Void) -> Binding<Date> {
+    Binding(
+        get: { DailyFormat.date(DailyFormat.key(Date()), minute: DailyFormat.minutes(get())) },
+        set: { d in
+            var c = Calendar(identifier: .gregorian); c.timeZone = .current
+            let x = c.dateComponents([.hour, .minute], from: d)
+            set(String(format: "%02d:%02d", x.hour ?? 0, x.minute ?? 0))
+        })
+}

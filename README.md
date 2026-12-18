@@ -34,4 +34,3 @@ TZ=Europe/Madrid node tools/check-contract.mjs
 ```
 
 Фізичний iPhone потрібен для перевірки підпису, App Groups, сповіщень, інтерактивних віджетів і Live Activities.
-

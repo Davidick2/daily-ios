@@ -1,0 +1,90 @@
+import AppIntents
+import Foundation
+import WidgetKit
+#if canImport(ActivityKit)
+import ActivityKit
+#endif
+
+/// Дія над справою дня. Виконується у віджеті без відкриття застосунку.
+struct BlockActionIntent: AppIntent {
+    static var title: LocalizedStringResource = "Дія Daily"
+    static var description = IntentDescription("Відмітити справу в розкладі Daily.")
+    static var isDiscoverable: Bool = false
+    static var openAppWhenRun: Bool = false
+
+    @Parameter(title: "Дія") var action: String
+    @Parameter(title: "Справа") var arg: String
+    @Parameter(title: "Хвилини") var minutes: Int
+
+    init() {
+        self.action = "done"
+        self.arg = ""
+        self.minutes = 0
+    }
+
+    init(action: String, arg: String, minutes: Int = 0) {
+        self.action = action
+        self.arg = arg
+        self.minutes = minutes
+    }
+
+    func perform() async throws -> some IntentResult {
+        guard DailyShared.isShared else { return .result() }
+        let e = Engine.shared
+        e.refreshIfNeeded()
+        e.act(ActionSpec(id: action, arg: arg, n: minutes), at: Date())
+        e.save()
+        return .result()
+    }
+}
+
+/// «Що зараз за розкладом?» для Siri, Spotlight і кнопки дії.
+struct CurrentActivityIntent: AppIntent {
+    static var title: LocalizedStringResource = "Що зараз у Daily"
+    static var description = IntentDescription("Поточна та наступна справа з розкладу.")
+    static var openAppWhenRun: Bool = false
+
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        Engine.shared.refreshIfNeeded()
+        guard let v = Engine.shared.view() else { return .result(dialog: "Розклад недоступний") }
+        var text = v.title + (v.time.isEmpty ? "" : ", " + v.time)
+        if let n = v.next { text += ". Далі: " + n.t + (n.at.isEmpty ? "" : " о " + n.at) }
+        return .result(dialog: "\(text)")
+    }
+}
+
+/// Позначити поточну справу виконаною.
+struct CompleteCurrentIntent: AppIntent {
+    static var title: LocalizedStringResource = "Виконати поточну справу"
+    static var description = IntentDescription("Відмічає поточну справу Daily як виконану.")
+    static var openAppWhenRun: Bool = false
+
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        let e = Engine.shared
+        e.refreshIfNeeded()
+        guard let v = e.view(), let a = v.mainAction else { return .result(dialog: "Зараз нічого відмічати") }
+        let msg = e.act(ActionSpec(id: a.id, arg: a.arg, n: a.n))
+        e.save()
+        let reply = msg.isEmpty ? "Готово" : msg
+        return .result(dialog: "\(reply)")
+    }
+}
+
+// MARK: - Live Activity
+
+#if canImport(ActivityKit)
+struct DailyActivityAttributes: ActivityAttributes {
+    public struct ContentState: Codable, Hashable {
+        var title: String
+        var sub: String
+        var icon: String
+        var start: Date
+        var end: Date
+        var next: String
+        var blockId: String
+        var action: String
+        var actionTitle: String
+    }
+    var kind: String
+}
+#endif

@@ -1,0 +1,439 @@
+import Foundation
+import JavaScriptCore
+import WidgetKit
+import UIKit
+
+// MARK: - Спільний контейнер застосунку та віджетів
+
+enum DailyShared {
+    static let defaultGroup = "group.ua.daily.app"
+    static let version = "2.0"
+
+    /// Застосунок і віджет усередині нього: у розширенні Bundle.main вказує на .appex.
+    static var appBundle: Bundle {
+        let url = Bundle.main.bundleURL
+        if url.pathExtension == "appex", let b = Bundle(url: url.deletingLastPathComponent().deletingLastPathComponent()) { return b }
+        return Bundle.main
+    }
+
+    /// App Group. Інструменти безкоштовного підписання можуть змінити ідентифікатор групи,
+    /// AltStore записує новий у ALTAppGroups. Тому перевіряються всі варіанти.
+    static let groupURL: URL? = {
+        var ids: [String] = []
+        for b in [Bundle.main, appBundle] {
+            if let list = b.object(forInfoDictionaryKey: "ALTAppGroups") as? [String] { ids.append(contentsOf: list) }
+        }
+        ids.append(defaultGroup)
+        if let bid = appBundle.bundleIdentifier { ids.append("group." + bid) }
+        for id in ids {
+            if let u = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: id) { return u }
+        }
+        return nil
+    }()
+
+    static var containerURL: URL {
+        groupURL ?? FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+    }
+    static var isShared: Bool { groupURL != nil }
+}
+
+// MARK: - Файл даних
+
+final class DataStore {
+    static let shared = DataStore()
+    let dir: URL
+    var file: URL { dir.appendingPathComponent("db.json") }
+    var backup: URL { dir.appendingPathComponent("db.bak.json") }
+    /// Імпортований файл даних (розклад, раціон, засоби). Без нього працюють демо-дані зі збірки.
+    var defaults: URL { dir.appendingPathComponent("defaults.json") }
+    var photos: URL { dir.appendingPathComponent("photos", isDirectory: true) }
+    var snapshots: URL { dir.appendingPathComponent("backups", isDirectory: true) }
+
+    private init() {
+        dir = DailyShared.containerURL.appendingPathComponent("Daily", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    }
+
+    func read(_ url: URL) -> String? {
+        guard let d = try? Data(contentsOf: url), let s = String(data: d, encoding: .utf8), !s.isEmpty else { return nil }
+        return s
+    }
+
+    var modified: Date? {
+        (try? FileManager.default.attributesOfItem(atPath: file.path))?[.modificationDate] as? Date
+    }
+
+    func write(_ s: String) {
+        let fm = FileManager.default
+        if fm.fileExists(atPath: file.path), read(file) != nil {
+            try? fm.removeItem(at: backup)
+            try? fm.copyItem(at: file, to: backup)
+        }
+        try? Data(s.utf8).write(to: file, options: .atomic)
+        dailySnapshot(s)
+    }
+
+    /// Одна копія на день, 14 днів.
+    private func dailySnapshot(_ s: String) {
+        let fm = FileManager.default
+        try? fm.createDirectory(at: snapshots, withIntermediateDirectories: true)
+        let name = "daily-" + DailyFormat.key(Date()) + ".json"
+        try? Data(s.utf8).write(to: snapshots.appendingPathComponent(name), options: .atomic)
+        let all = ((try? fm.contentsOfDirectory(atPath: snapshots.path)) ?? []).filter { $0.hasPrefix("daily-") }.sorted()
+        for old in all.dropLast(14) { try? fm.removeItem(at: snapshots.appendingPathComponent(old)) }
+    }
+
+    func snapshotList() -> [URL] {
+        let names = ((try? FileManager.default.contentsOfDirectory(atPath: snapshots.path)) ?? []).filter { $0.hasSuffix(".json") }.sorted().reversed()
+        return names.map { snapshots.appendingPathComponent($0) }
+    }
+}
+
+// MARK: - Формати
+
+enum DailyFormat {
+    static let tz = TimeZone(identifier: "Europe/Madrid") ?? .current
+    static let uk = Locale(identifier: "uk_UA")
+
+    static func key(_ d: Date) -> String {
+        var c = Calendar(identifier: .gregorian); c.timeZone = .current
+        let x = c.dateComponents([.year, .month, .day], from: d)
+        return String(format: "%04d-%02d-%02d", x.year ?? 2000, x.month ?? 1, x.day ?? 1)
+    }
+    static func date(_ key: String, minute: Int = 720) -> Date {
+        let p = key.split(separator: "-").compactMap { Int($0) }
+        var c = Calendar(identifier: .gregorian); c.timeZone = .current
+        let base = c.date(from: DateComponents(year: p.count > 0 ? p[0] : 2000, month: p.count > 1 ? p[1] : 1, day: p.count > 2 ? p[2] : 1)) ?? Date()
+        return c.date(byAdding: .minute, value: minute, to: base) ?? base
+    }
+    static func ms(_ d: Date) -> Double { (d.timeIntervalSince1970 * 1000).rounded() }
+    static func fromMs(_ x: Double) -> Date { Date(timeIntervalSince1970: x / 1000) }
+    static func hm(_ x: Double) -> String { hm(fromMs(x)) }
+    static func hm(_ d: Date) -> String {
+        let f = DateFormatter(); f.locale = uk; f.dateFormat = "HH:mm"; return f.string(from: d)
+    }
+    static func hmMin(_ m: Int) -> String { String(format: "%02d:%02d", ((m % 1440) + 1440) % 1440 / 60, ((m % 1440) + 1440) % 1440 % 60) }
+    static func minutes(_ s: String) -> Int {
+        let p = s.split(separator: ":").compactMap { Int($0) }
+        return (p.first ?? 0) * 60 + (p.count > 1 ? p[1] : 0)
+    }
+    static func title(_ d: Date) -> String {
+        let f = DateFormatter(); f.locale = uk; f.dateFormat = "EEEE, d MMMM"
+        let s = f.string(from: d); return s.prefix(1).uppercased() + s.dropFirst()
+    }
+    static func dayMonth(_ d: Date) -> String { let f = DateFormatter(); f.locale = uk; f.dateFormat = "d MMMM"; return f.string(from: d) }
+    static func monthYear(_ d: Date) -> String { let f = DateFormatter(); f.locale = uk; f.dateFormat = "LLLL yyyy"; let s = f.string(from: d); return s.prefix(1).uppercased() + s.dropFirst() }
+    static func dur(_ minutes: Int) -> String {
+        let n = max(0, minutes)
+        return n < 60 ? "\(n) хв" : "\(n / 60) год" + (n % 60 > 0 ? " \(n % 60) хв" : "")
+    }
+}
+
+// MARK: - Моделі (те, що повертає native.js)
+
+struct VStep: Codable, Hashable {
+    var k: String; var s: Double; var e: Double; var sMs: Double; var eMs: Double
+    var t: String; var sub: String; var items: [String]; var ok: String
+}
+
+struct VBlock: Codable, Hashable, Identifiable {
+    var id: String; var cat: String; var icon: String; var label: String; var title: String; var sub: String
+    var s: Double; var e: Double; var sMs: Double; var eMs: Double; var st: String; var type: String
+    var items: [String]; var gap: Bool; var over: Bool; var group: String; var lesson: Int; var brk: Bool
+    var way: String; var steps: [VStep]; var counted: Bool; var meal: String; var planEnd: Double; var moved: Bool; var big: Bool
+    var chk: [Int]?
+
+    var start: Date { DailyFormat.fromMs(sMs) }
+    var end: Date { DailyFormat.fromMs(eMs) }
+    var isClosed: Bool { st == "done" || st == "skipped" || st == "cancelled" }
+    var isDone: Bool { st == "done" || (type == "fixed" && st == "past") }
+    var symbol: String { DailySymbols.safe(icon) }
+}
+
+struct VProgress: Codable, Hashable { var total: Int; var done: Int; var missed: Int; var left: Int; var pct: Int }
+struct VAction: Codable, Hashable { var id: String; var arg: String; var n: Int; var t: String; var icon: String; var main: Bool }
+struct VNext: Codable, Hashable { var t: String; var at: String }
+
+struct VView: Codable, Hashable {
+    var key: String; var at: Double; var day: String; var date: String; var id: String; var cat: String; var icon: String
+    var label: String; var head: String; var time: String; var title: String; var sub: String; var items: [String]; var big: Bool
+    var note: String; var mode: String; var actions: [VAction]; var link: String; var next: VNext?; var nextMs: Double
+    var curStartMs: Double; var curEndMs: Double; var timerMs: Double; var untilMs: Double; var step: Int; var steps: Int
+    var up: [VBlock]; var progress: VProgress; var warn: [String]
+
+    var date0: Date { DailyFormat.fromMs(at) }
+    var nextDate: Date { DailyFormat.fromMs(nextMs) }
+    var curStart: Date { DailyFormat.fromMs(curStartMs) }
+    var curEnd: Date { DailyFormat.fromMs(curEndMs) }
+    var symbol: String { DailySymbols.safe(icon) }
+    var mainAction: VAction? { actions.first(where: { $0.main }) ?? actions.first }
+}
+
+struct VPlan: Codable, Hashable {
+    var how: String; var leaveMs: Double; var bus: [Double]; var metroLine: String; var metroDepMs: Double; var metroArrMs: Double
+    var alight: String; var arriveMs: Double; var homeMs: Double; var tight: Bool; var late: Double; var stale: Bool; var user: Bool; var walk: Double
+}
+
+struct VDayInfo: Codable, Hashable {
+    var key: String; var dow: Int; var kind: String; var label: String; var college: Bool; var offDay: Bool; var weekend: Bool
+    var offName: String; var flags: [String]
+}
+
+struct VDay: Codable, Hashable {
+    var key: String; var info: VDayInfo; var blocks: [VBlock]; var warn: [String]; var progress: VProgress
+    var wakeMs: Double; var bedMs: Double; var homeMs: Double; var out: VPlan?; var ret: VPlan?
+    var visible: [VBlock] { blocks.filter { $0.id != "night" } }
+}
+
+struct VOwn: Codable, Hashable { var id: String; var name: String; var s: String; var e: String }
+struct VHist: Codable, Hashable { var t: Int; var d: Int; var m: Int; var pct: Int; var gym: String?; var col: String?; var miss: [String] }
+struct VMonthDay: Codable, Hashable, Identifiable {
+    var key: String; var info: VDayInfo; var events: [String]; var own: [VOwn]; var spanish: String; var gym: String; var college: String; var hist: VHist?
+    var id: String { key }
+}
+
+struct VCount: Codable, Hashable { var planned: Int; var done: Int }
+struct VCollege: Codable, Hashable { var present: Int; var absent: Int; var unknown: Int }
+struct VTop: Codable, Hashable { var t: String; var n: Int }
+struct VSeries: Codable, Hashable, Identifiable { var key: String; var pct: Int; var d: Int; var t: Int; var id: String { key } }
+struct VStats: Codable, Hashable {
+    var from: String; var to: String; var days: Int; var total: Int; var done: Int; var missed: Int; var pct: Int
+    var streak: Int; var best: Int; var threshold: Int; var gym: VCount; var college: VCollege; var top: [VTop]; var series: [VSeries]
+}
+
+struct VNotif: Codable, Hashable { var id: String; var at: Double; var title: String; var body: String; var cat: String; var block: String }
+
+struct VProduct: Codable, Hashable, Identifiable {
+    var id: String; var name: String; var short: String?; var when: String?; var how: String?
+    var confirmed: Bool?; var source: String?; var off: Bool?; var photo: String?
+}
+struct VCareItem: Codable, Hashable { var text: String; var id: String }
+struct VCare: Codable, Hashable { var products: [VProduct]; var lists: [String: [VCareItem]]; var notAdded: [String]; var source: String }
+
+struct VMeal: Codable, Hashable, Identifiable {
+    var id: String; var t: String; var role: String; var title: String; var kcal: Double?; var bzv: [Double]?
+    var rows: [String]; var dishes: [String]; var go: Bool; var pdfT: String
+}
+struct VMeals: Codable, Hashable { var menu: [VMeal]; var total: [Double]?; var note: String }
+struct VDish: Codable, Hashable, Identifiable {
+    var id: String; var name: String; var ingText: [String]; var steps: [String]; var prep: String?; var portions: Double?
+    var heat: String?; var fresh: String?; var minutes: Double?; var store: String?; var extra: Bool?; var k: [Double]?
+}
+struct VMealInfo: Codable, Hashable { var safety: [String]; var weigh: String; var source: String }
+struct VShopItem: Codable, Hashable, Identifiable { var id: String; var text: String; var name: String; var have: Bool; var bought: Bool; var extra: String; var es: String }
+struct VShop: Codable, Hashable { var items: [VShopItem]; var unknown: [String] }
+struct VEvent: Codable, Hashable, Identifiable {
+    var id: String; var name: String; var date: String; var s: String; var e: String
+    var place: String?; var note: String?; var rep: String?; var until: String?; var skip: [String]?
+}
+struct VResult: Codable, Hashable { var ok: Bool?; var err: String?; var msg: String?; var id: String? }
+
+struct ActionSpec: Codable, Hashable {
+    var id: String; var arg: String = ""; var n: Int = 0; var to: Int? = nil; var text: String? = nil
+}
+
+// MARK: - SF Symbols: назви з рушія, перевірені на наявність
+
+enum DailySymbols {
+    static func safe(_ name: String) -> String {
+        let map: [String: String] = ["comb": "sparkles", "drop": "drop", "face.smiling": "face.smiling", "frying.pan": "frying.pan"]
+        return map[name] ?? (name.isEmpty ? "circle" : name)
+    }
+}
+
+// MARK: - Фото засобів: з каталогу ресурсів або з імпортованого файла даних
+
+enum DailyPhotos {
+    static func image(_ name: String?) -> UIImage? {
+        guard let name, !name.isEmpty else { return nil }
+        if let i = UIImage(named: name) { return i }
+        return UIImage(contentsOfFile: DataStore.shared.photos.appendingPathComponent(file(name)).path)
+    }
+    static func file(_ name: String) -> String {
+        String(name.filter { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" }) + ".jpg"
+    }
+    static func save(_ list: [String: String]) {
+        guard !list.isEmpty else { return }
+        let dir = DataStore.shared.photos
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        for (k, v) in list {
+            guard file(k) != ".jpg", let d = Data(base64Encoded: v), UIImage(data: d) != nil else { continue }
+            try? d.write(to: dir.appendingPathComponent(file(k)), options: .atomic)
+        }
+    }
+}
+
+// MARK: - Рушій
+
+/// Один екземпляр на процес: застосунок і розширення віджетів мають власні копії.
+final class Engine {
+    static let shared = Engine()
+
+    private let ctx: JSContext
+    private let lock = NSRecursiveLock()
+    private var stamp: Date?
+    private(set) var defaultsText = "{}"
+    private(set) var loadNote = ""
+
+    private init() {
+        ctx = JSContext()
+        ctx.name = "Daily"
+        ctx.exceptionHandler = { _, e in NSLog("Daily JS: %@", e?.toString() ?? "") }
+        for name in ["engine", "native"] {
+            if let u = Bundle.main.url(forResource: name, withExtension: "js"), let s = try? String(contentsOf: u, encoding: .utf8) {
+                ctx.evaluateScript(s, withSourceURL: u)
+            }
+        }
+        load()
+    }
+
+    /// Імпортований файл даних, інакше демо-дані зі збірки.
+    private func readDefaults() {
+        if let s = DataStore.shared.read(DataStore.shared.defaults) { defaultsText = s; return }
+        if let u = Bundle.main.url(forResource: "defaults", withExtension: "json"), let s = try? String(contentsOf: u, encoding: .utf8) {
+            defaultsText = s
+        }
+    }
+
+    var hasPersonalData: Bool { FileManager.default.fileExists(atPath: DataStore.shared.defaults.path) }
+
+    // MARK: виклик JS
+
+    @discardableResult
+    func call(_ fn: String, _ args: [Any] = []) -> String {
+        lock.lock(); defer { lock.unlock() }
+        guard let n = ctx.objectForKeyedSubscript("N"), !n.isUndefined, let f = n.objectForKeyedSubscript(fn), !f.isUndefined else {
+            return "{\"ok\":false,\"err\":\"Рушій не завантажився\"}"
+        }
+        let r = f.call(withArguments: args)
+        if let ex = ctx.exception {
+            let msg = ex.toString() ?? "помилка"
+            ctx.exception = nil
+            NSLog("Daily %@: %@", fn, msg)
+            let safe = msg.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+            return "{\"ok\":false,\"err\":\"\(safe)\"}"
+        }
+        return r?.toString() ?? "null"
+    }
+
+    func decode<T: Decodable>(_ type: T.Type, _ s: String) -> T? {
+        guard let d = s.data(using: .utf8) else { return nil }
+        do { return try JSONDecoder().decode(T.self, from: d) } catch { NSLog("Daily decode %@: %@", String(describing: T.self), String(describing: error)); return nil }
+    }
+
+    static func json(_ v: Any) -> String {
+        if let s = v as? String { if let d = try? JSONSerialization.data(withJSONObject: [s]), let t = String(data: d, encoding: .utf8) { return String(t.dropFirst().dropLast()) } }
+        if v is NSNull { return "null" }
+        if let d = try? JSONSerialization.data(withJSONObject: v, options: [.fragmentsAllowed]), let t = String(data: d, encoding: .utf8) { return t }
+        return "null"
+    }
+    static func encode<T: Encodable>(_ v: T) -> String {
+        (try? String(data: JSONEncoder().encode(v), encoding: .utf8)) ?? "null"
+    }
+
+    // MARK: збереження
+
+    func load() {
+        lock.lock(); defer { lock.unlock() }
+        let store = DataStore.shared
+        readDefaults()
+        let saved: Any = store.read(store.file).map { $0 as Any } ?? NSNull()
+        var r = decode(VResult.self, call("init", [defaultsText, saved]))
+        if r?.ok == false, let bak = store.read(store.backup) {
+            let r2 = decode(VResult.self, call("init", [defaultsText, bak]))
+            if r2?.ok == true { r = r2; loadNote = "Основний файл пошкоджено, відновлено резервну копію" }
+        }
+        if let e = r?.err, !e.isEmpty { loadNote = e }
+        stamp = store.modified
+    }
+
+    /// Віджет або застосунок могли змінити файл: перечитати.
+    func refreshIfNeeded() {
+        lock.lock(); defer { lock.unlock() }
+        if DataStore.shared.modified != stamp { load() }
+    }
+
+    func save() {
+        lock.lock()
+        DataStore.shared.write(call("pack"))
+        stamp = DataStore.shared.modified
+        lock.unlock()
+        WidgetCenter.shared.reloadAllTimelines()
+    }
+
+    // MARK: API
+
+    func view(_ d: Date = Date()) -> VView? { decode(VView.self, call("view", [DailyFormat.ms(d)])) }
+    func timeline(from d: Date, count: Int) -> [VView] { decode([VView].self, call("timeline", [DailyFormat.ms(d), count])) ?? [] }
+    func day(_ key: String, now: Date = Date()) -> VDay? { decode(VDay.self, call("day", [key, DailyFormat.ms(now)])) }
+    func month(year: Int, month0: Int) -> [VMonthDay] { decode([VMonthDay].self, call("month", [year, month0])) ?? [] }
+    func stats(from: String, to: String, now: Date = Date()) -> VStats? { decode(VStats.self, call("stats", [from, to, DailyFormat.ms(now)])) }
+    func notifications(from d: Date, days: Int = 5, max: Int = 55) -> [VNotif] { decode([VNotif].self, call("notifications", [DailyFormat.ms(d), days, max])) ?? [] }
+    func care() -> VCare? { decode(VCare.self, call("care")) }
+    func meals(dow: Int) -> VMeals? { decode(VMeals.self, call("meals", [dow])) }
+    func dishes() -> [VDish] { decode([VDish].self, call("dishes")) ?? [] }
+    func mealInfo() -> VMealInfo? { decode(VMealInfo.self, call("mealInfo")) }
+    func shop() -> VShop? { decode(VShop.self, call("shop", [DailyFormat.ms(Date())])) }
+    func events() -> [VEvent] { decode([VEvent].self, call("events")) ?? [] }
+    func unconfirmed() -> [String] { decode([String].self, call("unconfirmed")) ?? [] }
+    func configObject() -> [String: Any] {
+        guard let d = call("cfg").data(using: .utf8), let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { return [:] }
+        return o
+    }
+    func value(_ path: String) -> Any? {
+        var o: Any? = configObject()
+        for p in path.split(separator: ".").map(String.init) {
+            if let d = o as? [String: Any] { o = d[p] } else if let a = o as? [Any], let i = Int(p), i < a.count { o = a[i] } else { return nil }
+        }
+        return o
+    }
+    func string(_ path: String) -> String { (value(path) as? String) ?? "" }
+    func int(_ path: String) -> Int { (value(path) as? NSNumber)?.intValue ?? 0 }
+    func bool(_ path: String) -> Bool { (value(path) as? NSNumber)?.boolValue ?? false }
+
+    @discardableResult func act(_ a: ActionSpec, at d: Date = Date()) -> String {
+        decode(VResult.self, call("act", [DailyFormat.ms(d), Engine.encode(a)]))?.msg ?? ""
+    }
+    @discardableResult func set(_ path: String, _ value: Any) -> VResult? { decode(VResult.self, call("setPath", [path, Engine.json(value)])) }
+    @discardableResult func resetPath(_ path: String) -> VResult? { decode(VResult.self, call("resetPath", [path])) }
+    @discardableResult func saveEvent(_ e: VEvent) -> VResult? { decode(VResult.self, call("saveEvent", [Engine.encode(e)])) }
+    @discardableResult func deleteEvent(_ id: String, onlyDay: String? = nil) -> VResult? { decode(VResult.self, call("deleteEvent", [id, onlyDay.map { $0 as Any } ?? NSNull()])) }
+    @discardableResult func setDay(_ key: String, _ field: String, _ value: Any) -> VResult? { decode(VResult.self, call("setDay", [key, field, Engine.json(value)])) }
+    func dayState(_ key: String) -> [String: Any] {
+        guard let d = call("dayState", [key]).data(using: .utf8), let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { return [:] }
+        return o
+    }
+    @discardableResult func toggleItem(_ key: String, block: String, index: Int) -> VResult? { decode(VResult.self, call("toggleItem", [key, block, index, DailyFormat.ms(Date())])) }
+    @discardableResult func setOff(from: String, to: String, name: String, remove: Bool = false) -> VResult? {
+        decode(VResult.self, call("setOff", [Engine.json(["from": from, "to": to, "name": name, "kind": "vacation", "remove": remove] as [String: Any])]))
+    }
+    func shopMark(_ id: String, _ field: String) { call("shopMark", [id, field]) }
+    func shopReset() { call("shopReset") }
+    func importText(_ s: String) -> VResult? {
+        // Файл даних Daily: стає початковими даними замість демо, відмітки й історія лишаються.
+        if let d = s.data(using: .utf8), let o = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any],
+           (o["type"] as? String) == "daily.defaults", let cfg = o["cfg"] as? [String: Any] {
+            lock.lock(); defer { lock.unlock() }
+            let text = Engine.json(cfg)
+            let chk = decode(VResult.self, call("checkDefaults", [text]))
+            guard chk?.ok == true else { return chk ?? VResult(ok: false, err: "Файл даних не пройшов перевірку") }
+            let store = DataStore.shared
+            let packed = call("pack")
+            let migration = decode(VResult.self, call("checkImport", [text, packed]))
+            guard migration?.ok == true else { return migration ?? VResult(ok: false, err: "Не вдалося перевірити збережені зміни") }
+            do { try Data(text.utf8).write(to: store.defaults, options: .atomic) } catch {
+                return VResult(ok: false, err: "Не вдалося зберегти файл даних")
+            }
+            DailyPhotos.save(o["photos"] as? [String: String] ?? [:])
+            defaultsText = text
+            let r = decode(VResult.self, call("init", [defaultsText, packed]))
+            guard r?.ok == true else { return r ?? VResult(ok: false, err: "Не вдалося завантажити дані") }
+            save()
+            return VResult(ok: true, msg: "Дані Daily імпортовано")
+        }
+        return decode(VResult.self, call("importText", [s]))
+    }
+    func exportText() -> String { call("pack") }
+    func resetAll() { call("reset") }
+    func record() { call("record", [DailyFormat.ms(Date())]) }
+}

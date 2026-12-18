@@ -1,0 +1,16 @@
+# Згенеровано XcodeGen
+Daily.xcodeproj/
+build/
+Payload/
+*.ipa
+.DS_Store
+
+# Приватні джерела, фотографії та локальні результати
+private/
+data/overrides.json
+tools/gen.mjs
+Resources/Assets.xcassets/care-*.imageset/
+PROGRESS.md
+*.zip
+*.log
+

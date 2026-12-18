@@ -1,0 +1,482 @@
+import SwiftUI
+
+struct RoutineScreen: View {
+    @EnvironmentObject var model: AppModel
+
+    struct Entry: Identifiable, Hashable { let id: String; let title: String; let icon: String; let lists: [String] }
+    let care: [Entry] = [
+        Entry(id: "morning", title: "Ранкова рутина", icon: "sunrise", lists: ["wake", "hygieneAM"]),
+        Entry(id: "face", title: "Догляд за обличчям", icon: "face.smiling", lists: ["faceAM", "facePM"]),
+        Entry(id: "hair", title: "Догляд за волоссям", icon: "comb", lists: ["hair", "hairWash"]),
+        Entry(id: "evening", title: "Вечірня рутина", icon: "moon", lists: ["hygienePM", "facePM"]),
+        Entry(id: "sleep", title: "Підготовка до сну", icon: "bed.double", lists: ["presleep"]),
+        Entry(id: "pack", title: "Збори в коледж", icon: "backpack", lists: ["pack"]),
+    ]
+
+    var body: some View {
+        NavigationStack {
+            let _ = model.tick
+            List {
+                Section("Догляд і гігієна") {
+                    ForEach(care) { e in
+                        NavigationLink { CareRoutineView(entry: e) } label: { Label(e.title, systemImage: DailySymbols.safe(e.icon)) }
+                    }
+                    NavigationLink { ProductsView() } label: { Label("Мої засоби", systemImage: "drop") }
+                }
+                Section("День") {
+                    NavigationLink { MealsView() } label: { Label("Харчування", systemImage: "fork.knife") }
+                    NavigationLink { ShopView() } label: { Label("Покупки", systemImage: "cart") }
+                    NavigationLink { CollegeView() } label: { Label("Коледж", systemImage: "graduationcap") }
+                    NavigationLink { TransportView() } label: { Label("Транспорт", systemImage: "bus") }
+                    NavigationLink { SessionsView(kind: "gym") } label: { Label("Тренування", systemImage: "dumbbell") }
+                    NavigationLink { SessionsView(kind: "spanish") } label: { Label("Іспанська", systemImage: "character.book.closed") }
+                }
+            }
+            .navigationTitle("Розпорядок")
+        }
+    }
+}
+
+// MARK: - Догляд
+
+let careListNames: [String: String] = [
+    "wake": "Після пробудження", "hygieneAM": "Гігієна зранку", "faceAM": "Обличчя зранку", "hair": "Волосся щодня", "hairWash": "Миття голови",
+    "pack": "Збори", "hygienePM": "Гігієна ввечері", "facePM": "Обличчя ввечері", "presleep": "Перед сном",
+]
+
+struct CareRoutineView: View {
+    @EnvironmentObject var model: AppModel
+    let entry: RoutineScreen.Entry
+    @State private var editList: String?
+
+    var body: some View {
+        let _ = model.tick
+        let c = model.engine.care()
+        List {
+            ForEach(entry.lists, id: \.self) { name in
+                Section {
+                    let items = c?.lists[name] ?? []
+                    if items.isEmpty { Text("Порожньо").foregroundStyle(.secondary) }
+                    ForEach(Array(items.enumerated()), id: \.offset) { i, it in
+                        if !it.id.isEmpty, let p = c?.products.first(where: { $0.id == it.id }) {
+                            NavigationLink { ProductDetail(p: p) } label: { StepRow(n: i + 1, text: it.text, sub: p.how ?? "", photo: p.photo) }
+                        } else {
+                            StepRow(n: i + 1, text: it.text, sub: "", photo: nil)
+                        }
+                    }
+                } header: {
+                    HStack { Text(careListNames[name] ?? name); Spacer(); Button("Змінити") { editList = name }.font(.caption) }
+                }
+            }
+            if entry.id == "hair" {
+                Section { Text(washDaysText()).font(.footnote).foregroundStyle(.secondary) }
+            }
+            if entry.id == "face", let c, !c.notAdded.isEmpty {
+                Section("Не додано без твого підтвердження") { ForEach(c.notAdded, id: \.self) { Text($0).foregroundStyle(.secondary) } }
+            }
+        }
+        .navigationTitle(entry.title)
+        .sheet(item: Binding(get: { editList.map { IdString(id: $0) } }, set: { editList = $0?.id })) { x in
+            StringListEditor(title: careListNames[x.id] ?? x.id, path: "care." + x.id,
+                             hint: "Засіб вставляється як @id, наприклад @lotion. Список засобів — у «Мої засоби».")
+        }
+    }
+
+    private func washDaysText() -> String {
+        let d = (model.engine.value("week.hairWashDays") as? [NSNumber])?.map { $0.intValue } ?? []
+        if d.isEmpty { return "Дні миття голови ще не задані. Задай їх у Налаштування › Розклад." }
+        let names = ["нд", "пн", "вт", "ср", "чт", "пт", "сб"]
+        return "Миття голови: " + d.map { names[$0 % 7] }.joined(separator: ", ")
+    }
+}
+
+struct IdString: Identifiable { let id: String }
+
+struct StepRow: View {
+    let n: Int
+    let text: String
+    let sub: String
+    let photo: String?
+    var body: some View {
+        HStack(spacing: 12) {
+            Text("\(n)").font(.caption.weight(.bold).monospacedDigit()).frame(width: 22, height: 22).background(Circle().fill(Color(.tertiarySystemFill)))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(text)
+                if !sub.isEmpty { Text(sub).font(.caption).foregroundStyle(.secondary).lineLimit(2) }
+            }
+            Spacer()
+            if let ui = DailyPhotos.image(photo) {
+                Image(uiImage: ui).resizable().scaledToFill().frame(width: 40, height: 40).clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+            }
+        }
+    }
+}
+
+struct ProductsView: View {
+    @EnvironmentObject var model: AppModel
+    var body: some View {
+        let _ = model.tick
+        let c = model.engine.care()
+        List {
+            Section {
+                ForEach(c?.products ?? []) { p in
+                    NavigationLink { ProductDetail(p: p) } label: {
+                        HStack(spacing: 12) {
+                            if let ui = DailyPhotos.image(p.photo) {
+                                Image(uiImage: ui).resizable().scaledToFill().frame(width: 44, height: 44).clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            } else {
+                                Image(systemName: "drop").frame(width: 44, height: 44).background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color(.tertiarySystemFill)))
+                            }
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(p.name).lineLimit(2)
+                                Text(p.when ?? "").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            }
+                            Spacer()
+                            if p.off == true { Text("Вимкнено").font(.caption).foregroundStyle(.secondary) }
+                        }
+                    }
+                }
+            } footer: { Text(c?.source ?? "") }
+        }
+        .navigationTitle("Мої засоби")
+    }
+}
+
+struct ProductDetail: View {
+    @EnvironmentObject var model: AppModel
+    let p: VProduct
+    var body: some View {
+        let _ = model.tick
+        let cur = model.engine.care()?.products.first(where: { $0.id == p.id }) ?? p
+        List {
+            if let ui = DailyPhotos.image(cur.photo) {
+                Section { Image(uiImage: ui).resizable().scaledToFit().frame(maxHeight: 260).frame(maxWidth: .infinity) }
+            }
+            Section {
+                Text(cur.name).font(.headline)
+                if let w = cur.when, !w.isEmpty { LabeledContent("Коли", value: w) }
+                if let h = cur.how, !h.isEmpty { VStack(alignment: .leading, spacing: 4) { Text("Як і скільки").font(.caption).foregroundStyle(.secondary); Text(h) } }
+                if cur.confirmed == false { Label("Інструкцію не підтверджено офіційним джерелом", systemImage: "questionmark.circle").font(.footnote).foregroundStyle(.secondary) }
+                if let s = cur.source, !s.isEmpty { Text(s).font(.caption).foregroundStyle(.secondary) }
+            }
+            Section {
+                Toggle("Використовую", isOn: Binding(get: { cur.off != true }, set: { on in setOff(!on) }))
+            } footer: { Text("Вимкнений засіб зникає з чеклістів, але лишається в списку.") }
+        }
+        .navigationTitle(cur.short ?? "Засіб").navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func setOff(_ off: Bool) {
+        guard var list = model.engine.value("care.products") as? [[String: Any]], let i = list.firstIndex(where: { ($0["id"] as? String) == p.id }) else { return }
+        list[i]["off"] = off
+        model.set("care.products", list)
+    }
+}
+
+/// Редактор простого списку рядків у конфігурації (кроки рутини, речі для зборів).
+struct StringListEditor: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    let title: String
+    let path: String
+    var hint: String = ""
+    @State private var items: [String] = []
+    @State private var draft = ""
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    ForEach(items.indices, id: \.self) { i in
+                        TextField("Крок", text: Binding(get: { i < items.count ? items[i] : "" }, set: { if i < items.count { items[i] = $0 } }))
+                    }
+                    .onDelete { items.remove(atOffsets: $0) }
+                    .onMove { items.move(fromOffsets: $0, toOffset: $1) }
+                    HStack {
+                        TextField("Новий крок", text: $draft).onSubmit(add)
+                        Button(action: add) { Image(systemName: "plus.circle.fill") }.disabled(draft.trimmingCharacters(in: .whitespaces).isEmpty)
+                    }
+                } footer: { if !hint.isEmpty { Text(hint) } }
+                Section { Button("Повернути початковий список", role: .destructive) { model.engine.resetPath(path); model.changed("Повернуто"); dismiss() } }
+            }
+            .environment(\.editMode, .constant(.active))
+            .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Скасувати") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Зберегти") {
+                        model.set(path, items.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }); dismiss()
+                    }
+                }
+            }
+            .onAppear { items = (model.engine.value(path) as? [String]) ?? [] }
+        }
+    }
+
+    private func add() {
+        let t = draft.trimmingCharacters(in: .whitespaces)
+        guard !t.isEmpty else { return }
+        items.append(t); draft = ""
+    }
+}
+
+// MARK: - Харчування
+
+let weekdayNames = ["Неділя", "Понеділок", "Вівторок", "Середа", "Четвер", "П'ятниця", "Субота"]
+
+struct MealsView: View {
+    @EnvironmentObject var model: AppModel
+    @State private var dow = Calendar.current.component(.weekday, from: Date()) - 1
+
+    var body: some View {
+        let m = model.engine.meals(dow: dow)
+        let dishes = model.engine.dishes()
+        List {
+            Section {
+                Picker("День", selection: $dow) { ForEach([1, 2, 3, 4, 5, 6, 0], id: \.self) { Text(weekdayNames[$0]).tag($0) } }
+            }
+            ForEach(m?.menu ?? []) { meal in
+                Section {
+                    ForEach(meal.rows, id: \.self) { Text($0).font(.subheadline) }
+                    ForEach(meal.dishes, id: \.self) { id in
+                        if let d = dishes.first(where: { $0.id == id }), !d.steps.isEmpty {
+                            NavigationLink { DishView(d: d) } label: { Label("Як приготувати", systemImage: "frying.pan") }
+                        }
+                    }
+                    if meal.go { Label("Взяти з собою в коледж", systemImage: "bag").font(.footnote) }
+                } header: {
+                    HStack { Text(meal.t).monospacedDigit(); Text(meal.title).textCase(nil) }
+                } footer: {
+                    if let k = meal.kcal, let b = meal.bzv, b.count == 3 {
+                        Text("\(Int(k)) ккал · Б \(fmt(b[0])) Ж \(fmt(b[1])) В \(fmt(b[2]))")
+                    }
+                }
+            }
+            if let t = m?.total, t.count >= 4 {
+                Section("Разом за день") { Text("\(Int(t[0])) ккал · Б \(fmt(t[1])) Ж \(fmt(t[2])) В \(fmt(t[3]))").monospacedDigit() }
+            }
+            if let n = m?.note, !n.isEmpty { Section { Text(n).font(.footnote).foregroundStyle(.secondary) } }
+            Section("Meal prep і довідка") {
+                NavigationLink { DishListView() } label: { Label("Усі страви й заготовки", systemImage: "list.bullet") }
+                NavigationLink { MealSafetyView() } label: { Label("Зберігання та безпека", systemImage: "thermometer.snowflake") }
+            }
+        }
+        .navigationTitle("Харчування")
+    }
+    private func fmt(_ x: Double) -> String { x == x.rounded() ? String(Int(x)) : String(format: "%.1f", x) }
+}
+
+struct DishListView: View {
+    @EnvironmentObject var model: AppModel
+    var body: some View {
+        let ds = model.engine.dishes()
+        List {
+            Section("Страви") { ForEach(ds.filter { $0.extra != true }) { d in NavigationLink(d.name) { DishView(d: d) } } }
+            let ex = ds.filter { $0.extra == true }
+            if !ex.isEmpty { Section("Додатково") { ForEach(ex) { d in NavigationLink(d.name) { DishView(d: d) } } } }
+        }
+        .navigationTitle("Страви")
+    }
+}
+
+struct DishView: View {
+    let d: VDish
+    var body: some View {
+        List {
+            if let k = d.k, k.count >= 4 {
+                Section { Text("\(Int(k[0])) ккал · Б \(Int(k[1])) Ж \(Int(k[2])) В \(Int(k[3]))").monospacedDigit() } footer: { Text("На порцію, за раціоном") }
+            }
+            Section("Інгредієнти") { ForEach(d.ingText, id: \.self) { Text($0) } }
+            Section("Приготування") {
+                ForEach(Array(d.steps.enumerated()), id: \.offset) { i, s in StepRow(n: i + 1, text: s, sub: "", photo: nil) }
+            }
+            Section {
+                if let p = d.prep, !p.isEmpty { LabeledContent("Заготовка", value: p) }
+                if let p = d.portions { LabeledContent("Порцій", value: String(Int(p))) }
+                if let m = d.minutes { LabeledContent("Час", value: DailyFormat.dur(Int(m))) }
+                if let s = d.store, !s.isEmpty { VStack(alignment: .leading) { Text("Зберігання").font(.caption).foregroundStyle(.secondary); Text(s) } }
+                if let h = d.heat, !h.isEmpty { VStack(alignment: .leading) { Text("Розігрів").font(.caption).foregroundStyle(.secondary); Text(h) } }
+                if let f = d.fresh, !f.isEmpty { VStack(alignment: .leading) { Text("Свіжим").font(.caption).foregroundStyle(.secondary); Text(f) } }
+            }
+        }
+        .navigationTitle(d.name).navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+struct MealSafetyView: View {
+    @EnvironmentObject var model: AppModel
+    var body: some View {
+        let i = model.engine.mealInfo()
+        List {
+            if let w = i?.weigh, !w.isEmpty { Section("Зважування") { Text(w) } }
+            Section("Безпека") { ForEach(i?.safety ?? [], id: \.self) { Text($0) } }
+            if let s = i?.source { Section { Text(s).font(.caption).foregroundStyle(.secondary) } }
+        }
+        .navigationTitle("Зберігання")
+    }
+}
+
+struct ShopView: View {
+    @EnvironmentObject var model: AppModel
+    var body: some View {
+        let _ = model.tick
+        let s = model.engine.shop()
+        List {
+            Section {
+                ForEach(s?.items ?? []) { it in
+                    Button {
+                        model.engine.shopMark(it.id, "bought"); model.changed()
+                    } label: {
+                        HStack {
+                            Image(systemName: it.bought ? "checkmark.circle.fill" : "circle").foregroundStyle(it.bought ? .primary : .secondary)
+                            VStack(alignment: .leading) {
+                                Text(it.text).strikethrough(it.bought, color: .secondary)
+                                if !it.es.isEmpty { Text(it.es).font(.caption).foregroundStyle(.secondary) }
+                            }
+                            Spacer()
+                            if it.have { Text("є вдома").font(.caption).foregroundStyle(.secondary) }
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .swipeActions { Button(it.have ? "Немає" : "Є вдома") { model.engine.shopMark(it.id, "have"); model.changed() } }
+                }
+            } footer: { Text("Список на тиждень за раціоном. Свайп ліворуч — «є вдома».") }
+            Section { Button("Почати новий тиждень", role: .destructive) { model.engine.shopReset(); model.changed("Список скинуто") } }
+        }
+        .navigationTitle("Покупки")
+    }
+}
+
+// MARK: - Коледж, транспорт, сесії
+
+struct CollegeView: View {
+    @EnvironmentObject var model: AppModel
+    var body: some View {
+        let c = model.engine.value("college") as? [String: Any] ?? [:]
+        let lessons = c["lessons"] as? [String: Any] ?? [:]
+        let names = c["subjectNames"] as? [String: String] ?? [:]
+        List {
+            Section {
+                Text(c["name"] as? String ?? "").font(.headline)
+                Text(c["group"] as? String ?? "").foregroundStyle(.secondary)
+            }
+            ForEach([1, 2, 3, 4, 5], id: \.self) { d in
+                let L = lessons[String(d)] as? [[String: Any]] ?? []
+                Section(weekdayNames[d]) {
+                    ForEach(Array(L.enumerated()), id: \.offset) { _, l in
+                        HStack {
+                            Text((l["s"] as? String ?? "") + "–" + (l["e"] as? String ?? "")).font(.subheadline.monospacedDigit()).frame(width: 100, alignment: .leading)
+                            let code = l["name"] as? String ?? ""
+                            VStack(alignment: .leading) { Text(code).font(.subheadline.weight(.medium)); if let n = names[code] { Text(n).font(.caption).foregroundStyle(.secondary) } }
+                        }
+                    }
+                }
+            }
+            if let s = c["source"] as? String { Section { Text(s).font(.caption).foregroundStyle(.secondary) } }
+        }
+        .navigationTitle("Коледж")
+    }
+}
+
+struct TransportView: View {
+    @EnvironmentObject var model: AppModel
+    @State private var key = DailyFormat.key(Date())
+    var body: some View {
+        let _ = model.tick
+        let d = model.engine.day(key)
+        let legs = (d?.blocks ?? []).filter { !$0.steps.isEmpty }
+        List {
+            Section {
+                DatePicker("День", selection: Binding(get: { DailyFormat.date(key) }, set: { key = DailyFormat.key($0) }), displayedComponents: .date)
+            }
+            if legs.isEmpty { Section { Text("Цього дня поїздок до коледжу немає.").foregroundStyle(.secondary) } }
+            ForEach(legs) { b in
+                Section(b.title) {
+                    ForEach(Array(b.steps.enumerated()), id: \.offset) { _, s in
+                        HStack(alignment: .top, spacing: 12) {
+                            Text(DailyFormat.hmMin(Int(s.s))).font(.subheadline.monospacedDigit()).frame(width: 46, alignment: .leading)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(s.t).font(.subheadline.weight(.medium))
+                                if !s.sub.isEmpty { Text(s.sub).font(.caption).foregroundStyle(.secondary) }
+                            }
+                        }
+                    }
+                }
+            }
+            if let w = d?.warn, !w.isEmpty { Section { ForEach(w, id: \.self) { Label($0, systemImage: "exclamationmark.triangle").font(.footnote) } } }
+            Section {
+                let checked = model.engine.string("transport.checked")
+                Text("Розклад збережено в застосунку" + (checked.isEmpty ? "" : ", перевірено " + checked) + ". Daily не отримує дані про затримки й не працює з мережею.")
+                    .font(.footnote).foregroundStyle(.secondary)
+                NavigationLink("Час удома після коледжу") { HomeByEditor() }
+            }
+        }
+        .navigationTitle("Транспорт")
+    }
+}
+
+struct HomeByEditor: View {
+    @EnvironmentObject var model: AppModel
+    var body: some View {
+        let _ = model.tick
+        let hb = model.engine.value("transport.homeBy") as? [String: String] ?? [:]
+        Form {
+            Section {
+                ForEach([1, 2, 3, 4, 5], id: \.self) { d in
+                    let on = hb[String(d)] != nil
+                    HStack {
+                        Toggle(weekdayNames[d], isOn: Binding(get: { on }, set: { v in model.set("transport.homeBy." + String(d), v ? ((hb[String(d)] ?? "16:30") as Any) : (NSNull() as Any)) }))
+                        if on {
+                            DatePicker("", selection: timeBinding({ hb[String(d)] ?? "16:30" }, { model.set("transport.homeBy." + String(d), $0) }), displayedComponents: .hourAndMinute).labelsHidden()
+                        }
+                    }
+                }
+            } footer: { Text("Якщо час задано, Daily бере рейс, який з ним сходиться. Вимкнено — час удома рахується за розкладом автобусів.") }
+        }
+        .navigationTitle("Вдома після коледжу")
+    }
+}
+
+/// Тренування та іспанська: дні, час, назва. Без вправ і таймерів.
+struct SessionsView: View {
+    @EnvironmentObject var model: AppModel
+    let kind: String
+    @State private var showItems = false
+    var body: some View {
+        let _ = model.tick
+        let s = model.engine.value(kind + ".sessions") as? [String: [String]] ?? [:]
+        Form {
+            Section {
+                ForEach([1, 2, 3, 4, 5, 6, 0], id: \.self) { d in
+                    let k = String(d), v = s[k]
+                    VStack(alignment: .leading, spacing: 8) {
+                        Toggle(weekdayNames[d], isOn: Binding(get: { v != nil }, set: { on in
+                            model.set(kind + ".sessions." + k, on ? ((kind == "gym" ? ["17:00", "19:00", "Тренування"] : ["18:00", "19:00"]) as Any) : (NSNull() as Any))
+                        }))
+                        if let v, v.count >= 2 {
+                            HStack {
+                                DatePicker("Початок", selection: timeBinding({ v[0] }, { model.set(kind + ".sessions." + k + ".0", $0) }), displayedComponents: .hourAndMinute)
+                            }
+                            DatePicker("Кінець", selection: timeBinding({ v[1] }, { model.set(kind + ".sessions." + k + ".1", $0) }), displayedComponents: .hourAndMinute)
+                            if kind == "gym" {
+                                TextField("Назва", text: Binding(get: { v.count > 2 ? v[2] : "" }, set: { model.set(kind + ".sessions." + k + ".2", $0) }))
+                                Text("Тривалість " + DailyFormat.dur(DailyFormat.minutes(v[1]) - DailyFormat.minutes(v[0]))).font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+            } footer: {
+                Text(kind == "gym" ? "Тренування: назва, час і відмітка «Закінчив тренування». Вправ і таймерів у Daily немає." : "Урок іспанської з підготовкою за 15 хв.")
+            }
+            Section {
+                Toggle("Також у канікули та вихідні", isOn: Binding(get: { model.engine.bool(kind + ".onOffDays") }, set: { model.set(kind + ".onOffDays", $0) }))
+                if kind == "gym" {
+                    TextField("Зал", text: Binding(get: { model.engine.string("gym.place") }, set: { model.set("gym.place", $0) }))
+                }
+                Button("Речі з собою") { showItems = true }
+            }
+        }
+        .navigationTitle(kind == "gym" ? "Тренування" : "Іспанська")
+        .sheet(isPresented: $showItems) { StringListEditor(title: "Речі з собою", path: kind + ".items") }
+    }
+}

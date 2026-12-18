@@ -1,0 +1,232 @@
+import SwiftUI
+
+struct TodayView: View {
+    @EnvironmentObject var model: AppModel
+    @State private var sheet: VBlock?
+
+    var body: some View {
+        NavigationStack {
+            TimelineView(.periodic(from: .now, by: 30)) { ctx in
+                let _ = model.tick
+                let key = DailyFormat.key(ctx.date)
+                let v = model.engine.view(ctx.date)
+                let d = model.engine.day(key, now: ctx.date)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        if let v { NowCard(v: v, open: { sheet = d?.blocks.first(where: { $0.id == v.id }) }) }
+                        if let d {
+                            DayProgressCard(p: d.progress, mode: d.info.label + (d.info.offName.isEmpty ? "" : " · " + d.info.offName))
+                            ForEach(d.warn, id: \.self) { w in
+                                Label(w, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(.secondary)
+                                    .padding(12).frame(maxWidth: .infinity, alignment: .leading)
+                                    .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                            }
+                            SectionTitle(text: "Розклад дня")
+                            DayTimeline(day: d, now: ctx.date, currentId: v?.id, onOpen: { sheet = $0 })
+                        }
+                    }
+                    .padding(.horizontal, 16).padding(.bottom, 24)
+                }
+                .background(Color(.systemGroupedBackground))
+                .navigationTitle(DailyFormat.title(ctx.date))
+                .navigationBarTitleDisplayMode(.large)
+            }
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) { DayModeMenu() }
+            }
+            .sheet(item: $sheet) { b in BlockSheet(block: b, key: model.todayKey).presentationDetents([.medium, .large]) }
+            .onChange(of: model.openBlock) { _, id in
+                guard let id else { return }
+                sheet = model.engine.day(model.todayKey)?.blocks.first(where: { $0.id == id })
+                model.openBlock = nil
+            }
+        }
+    }
+}
+
+/// Поточна справа: великий заголовок, час, кроки, головна дія.
+struct NowCard: View {
+    @EnvironmentObject var model: AppModel
+    let v: VView
+    let open: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+                Image(systemName: v.symbol).font(.subheadline.weight(.semibold))
+                Text(v.label.uppercased()).font(.caption.weight(.semibold)).tracking(0.6)
+                Spacer()
+                if !v.time.isEmpty { Text(v.time).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary) }
+            }
+            .foregroundStyle(.secondary)
+            Text(v.title).font(.title.weight(.bold)).fixedSize(horizontal: false, vertical: true)
+            if !v.sub.isEmpty { Text(v.sub).font(.subheadline).foregroundStyle(.secondary) }
+            if !v.items.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(Array(v.items.enumerated()), id: \.offset) { _, s in
+                        HStack(alignment: .firstTextBaseline, spacing: 8) { Circle().frame(width: 4, height: 4); Text(s).font(.subheadline) }
+                    }
+                }
+            }
+            if v.curEnd > Date() && v.curEnd.timeIntervalSince(v.curStart) > 60 {
+                ProgressView(timerInterval: v.curStart...v.curEnd, countsDown: false) { EmptyView() } currentValueLabel: { EmptyView() }
+                    .tint(.primary)
+            }
+            if !v.note.isEmpty && v.note != "За плановим розкладом" { Text(v.note).font(.footnote).foregroundStyle(.secondary) }
+            HStack(spacing: 10) {
+                ForEach(v.actions, id: \.self) { a in
+                    if a.main {
+                        Button { model.act(a.id, a.arg, n: a.n) } label: { Label(a.t, systemImage: a.icon).frame(maxWidth: .infinity) }
+                            .buttonStyle(.glassProminent).controlSize(.large)
+                    } else {
+                        Button { model.act(a.id, a.arg, n: a.n) } label: { Label(a.t, systemImage: a.icon) }
+                            .buttonStyle(.glass).controlSize(.large)
+                    }
+                }
+                if !v.link.isEmpty, let u = URL(string: v.link) {
+                    Link(destination: u) { Image(systemName: "map") }.buttonStyle(.glass).controlSize(.large)
+                }
+            }
+            if let n = v.next {
+                Divider()
+                HStack {
+                    Text("Далі").foregroundStyle(.secondary)
+                    Text(n.t).fontWeight(.medium).lineLimit(1)
+                    Spacer()
+                    if v.nextDate > Date() { Text(v.nextDate, style: .relative).monospacedDigit().foregroundStyle(.secondary) }
+                }
+                .font(.subheadline)
+            }
+        }
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .contentShape(Rectangle())
+        .onTapGesture(perform: open)
+    }
+}
+
+struct DayProgressCard: View {
+    let p: VProgress
+    let mode: String
+    var body: some View {
+        Card {
+            HStack(spacing: 16) {
+                ZStack {
+                    ProgressRing(value: Double(p.pct) / 100, line: 7)
+                    Text("\(p.pct)%").font(.subheadline.weight(.bold).monospacedDigit())
+                }
+                .frame(width: 58, height: 58)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(mode).font(.subheadline.weight(.semibold))
+                    HStack(spacing: 12) {
+                        Label("\(p.done)", systemImage: "checkmark.circle")
+                        Label("\(p.left)", systemImage: "circle")
+                        Label("\(p.missed)", systemImage: "xmark.circle")
+                    }
+                    .font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
+                    Text("Виконано \(p.done) з \(p.total)").font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+            }
+        }
+    }
+}
+
+/// Вертикальна стрічка дня: час, лінія, значок, назва, стан.
+struct DayTimeline: View {
+    @EnvironmentObject var model: AppModel
+    let day: VDay
+    let now: Date
+    let currentId: String?
+    let onOpen: (VBlock) -> Void
+
+    var body: some View {
+        let items = day.visible.filter { !($0.gap && $0.cat == "free" && $0.e - $0.s < 20) }
+        VStack(spacing: 0) {
+            ForEach(Array(items.enumerated()), id: \.element.id) { i, b in
+                TimelineRow(b: b, isCurrent: b.id == currentId, last: i == items.count - 1)
+                    .contentShape(Rectangle())
+                    .onTapGesture { onOpen(b) }
+                    .contextMenu { BlockMenu(b: b, key: day.key) }
+            }
+        }
+        .padding(.vertical, 6)
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+    }
+}
+
+struct TimelineRow: View {
+    let b: VBlock
+    let isCurrent: Bool
+    let last: Bool
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            Text(DailyFormat.hmMin(Int(b.s))).font(.footnote.monospacedDigit()).foregroundStyle(isCurrent ? .primary : .secondary)
+                .frame(width: 44, alignment: .trailing).padding(.top, 6)
+            VStack(spacing: 0) {
+                BlockGlyph(symbol: b.symbol, state: isCurrent ? "now" : b.st, size: 28)
+                if !last { Rectangle().fill(Color.primary.opacity(0.12)).frame(width: 1.5).frame(maxHeight: .infinity) }
+            }
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(b.title).font(.body.weight(isCurrent ? .semibold : .regular))
+                        .strikethrough(b.st == "skipped", color: .secondary)
+                        .foregroundStyle(b.isDone && !isCurrent ? .secondary : .primary)
+                    Spacer(minLength: 6)
+                    StatusText(st: isCurrent ? "now" : b.st)
+                }
+                if !b.sub.isEmpty { Text(b.sub).font(.caption).foregroundStyle(.secondary).lineLimit(2) }
+                if b.e > b.s && !b.gap { Text(DailyFormat.hmMin(Int(b.s)) + "–" + DailyFormat.hmMin(Int(min(b.e, 1439)))).font(.caption2.monospacedDigit()).foregroundStyle(.tertiary) }
+            }
+            .padding(.bottom, last ? 6 : 14).padding(.top, 4)
+        }
+        .padding(.horizontal, 12)
+        .background(isCurrent ? Color.primary.opacity(0.06) : .clear)
+    }
+}
+
+/// Меню справи: виконано, пропустити, перенести.
+struct BlockMenu: View {
+    @EnvironmentObject var model: AppModel
+    let b: VBlock
+    let key: String
+    var body: some View {
+        let today = key == model.todayKey
+        if today && !b.gap && b.type != "fixed" {
+            if b.isClosed {
+                Button("Повернути", systemImage: "arrow.uturn.backward") { model.act("reopen", b.id) }
+            } else {
+                Button("Виконано", systemImage: "checkmark") { model.act(b.type == "manual" ? "finish" : "done", b.id) }
+                Button("Пропустити", systemImage: "forward.end") { model.act("skip", b.id) }
+                Button("+10 хв", systemImage: "clock") { model.act("snooze", b.id, n: 10) }
+                Button("+30 хв", systemImage: "clock.arrow.circlepath") { model.act("snooze", b.id, n: 30) }
+            }
+        }
+    }
+}
+
+/// Режим дня: тимчасові зміни лише на сьогодні.
+struct DayModeMenu: View {
+    @EnvironmentObject var model: AppModel
+    struct ModeFlag: Hashable { let id: String; let title: String; let icon: String }
+    let flags: [ModeFlag] = [ModeFlag(id: "noCollege", title: "Не йду в коледж", icon: "graduationcap"), ModeFlag(id: "noGym", title: "Без тренування", icon: "dumbbell"),
+                             ModeFlag(id: "noSpanish", title: "Іспанська скасована", icon: "character.book.closed"), ModeFlag(id: "sick", title: "Хворію", icon: "bandage"),
+                             ModeFlag(id: "car", title: "Їду автомобілем", icon: "car"), ModeFlag(id: "holiday", title: "Вихідний", icon: "sun.max")]
+    var body: some View {
+        let on = Set(model.engine.day(model.todayKey)?.info.flags ?? [])
+        Menu {
+            Section("Лише сьогодні") {
+                ForEach(flags, id: \.self) { f in
+                    Toggle(isOn: Binding(get: { on.contains(f.id) }, set: { _ in model.act("flag", f.id) })) { Label(f.title, systemImage: f.icon) }
+                }
+            }
+            Button("Запізнююся", systemImage: "alarm") { model.act("late", "") }
+            Button("Пропустив автобус", systemImage: "bus") { model.act("missed", "") }
+            Button("Повернути звичайний день", systemImage: "arrow.counterclockwise", role: .destructive) { model.act("clear", "") }
+        } label: {
+            Image(systemName: on.isEmpty ? "slider.horizontal.3" : "slider.horizontal.below.square.filled.and.square")
+        }
+    }
+}

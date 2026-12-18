@@ -1,0 +1,83 @@
+// Перевіряє, що JSON з native.js декодується в Swift-структури з Shared/DailyCore.swift:
+// кожне необов'язкове поле Swift є в JSON і має правильний тип. Swift на Windows не зібрати,
+// тож цей тест ловить розбіжності моделі до збірки на Mac.
+import fs from 'node:fs';
+import path from 'node:path';
+import vm from 'node:vm';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const E = path.join(ROOT, 'Shared', 'Engine');
+const swift = fs.readFileSync(path.join(ROOT, 'Shared', 'DailyCore.swift'), 'utf8');
+
+// struct Name: Codable ... { var a: T; var b: T? ... }
+const structs = {};
+for (const h of swift.matchAll(/struct (\w+): Codable[^{]*\{/g)) {
+  let i = h.index + h[0].length, depth = 1, j = i;
+  while (depth && j < swift.length) { if (swift[j] === '{') depth++; else if (swift[j] === '}') depth--; j++; }
+  // Лише поля верхнього рівня: прибираємо тіла обчислюваних властивостей.
+  let body = swift.slice(i, j - 1), flat = '', dd = 0;
+  for (const ch of body) { if (ch === '{') { dd++; if (dd === 1) flat += '{'; continue; } if (ch === '}') { dd--; continue; } if (dd === 0) flat += ch; }
+  const m = [null, h[1], flat];
+  const fields = {};
+  for (const f of m[2].matchAll(/\bvar (\w+): ([^;\n{=]+?)\s*([;\n{=]|$)/g)) {
+    if (f[3] === '{' || f[3] === '=') continue;
+    fields[f[1]] = f[2].trim();
+  }  structs[m[1]] = fields;
+}
+
+const errors = [];
+function check(type, v, where) {
+  type = type.trim();
+  if (type.endsWith('?')) { if (v == null) return; return check(type.slice(0, -1), v, where); }
+  if (v === null || v === undefined) return errors.push(`${where}: null для ${type}`);
+  if (/^\[[\w]+: [\w\[\]]+\]$/.test(type)) { const vt = type.slice(1, -1).split(': ')[1]; if (typeof v !== 'object' || Array.isArray(v)) return errors.push(`${where}: не словник`); for (const k in v) check(vt, v[k], `${where}.${k}`); return; }
+  if (type.startsWith('[')) { if (!Array.isArray(v)) return errors.push(`${where}: не масив (${type})`); v.forEach((x, i) => check(type.slice(1, -1), x, `${where}[${i}]`)); return; }
+  if (type === 'String') return typeof v === 'string' || errors.push(`${where}: ${typeof v} замість String`);
+  if (type === 'Double') return typeof v === 'number' || errors.push(`${where}: ${typeof v} замість Double`);
+  if (type === 'Int') return (typeof v === 'number' && Number.isInteger(v)) || errors.push(`${where}: ${JSON.stringify(v)} замість Int`);
+  if (type === 'Bool') return typeof v === 'boolean' || errors.push(`${where}: ${typeof v} замість Bool`);
+  const S = structs[type]; if (!S) return errors.push(`${where}: невідомий тип ${type}`);
+  if (typeof v !== 'object') return errors.push(`${where}: не об'єкт ${type}`);
+  for (const [k, t] of Object.entries(S)) check(t, v[k], `${where}.${k}`);
+}
+
+process.env.TZ = process.env.TZ || 'Europe/Madrid';
+const ctx = { console }; vm.createContext(ctx);
+vm.runInContext(['engine.js', 'native.js'].map(f => fs.readFileSync(path.join(E, f), 'utf8')).join('\n;\n') + ';this.N=N;', ctx);
+const N = ctx.N, J = s => JSON.parse(s);
+J(N.init(fs.readFileSync(process.env.DAILY_DEF || path.join(E, 'defaults.json'), 'utf8'), null));
+
+const base = new Date(2027, 0, 11, 0, 0).getTime(); // понеділок, навчальний тиждень
+for (let d = 0; d < 9; d++) {
+  for (let h = 0; h < 24; h += 1) {
+    const t = base + d * 864e5 + h * 3600e3 + 17 * 60e3;
+    check('VView', J(N.view(t)), `view d${d} h${h}`);
+  }
+  const key = new Date(base + d * 864e5 + 12 * 3600e3).toISOString().slice(0, 10);
+  check('VDay', J(N.day(key, base + d * 864e5 + 9 * 3600e3)), `day ${key}`);
+}
+for (const v of J(N.timeline(base + 7 * 3600e3, 40))) check('VView', v, 'timeline');
+// День із відмітками, вихідний, канікули
+N.act(base + 7 * 3600e3, JSON.stringify({ id: 'done', arg: 'wake' }));
+check('VDay', J(N.day('2027-01-11', base + 9 * 3600e3)), 'day з відміткою');
+check('VDay', J(N.day('2026-12-25', base)), 'day свято');
+check('VDay', J(N.day('2027-01-16', base)), 'day субота');
+for (const m of J(N.month(2026, 11))) check('VMonthDay', m, 'month ' + m.key);
+for (const m of J(N.month(2027, 0))) check('VMonthDay', m, 'month ' + m.key);
+check('VStats', J(N.stats('2027-01-01', '2027-01-31', base + 9 * 3600e3)), 'stats');
+for (const n of J(N.notifications(base, 5, 55))) check('VNotif', n, 'notif');
+check('VCare', J(N.care()), 'care');
+for (let w = 0; w < 7; w++) check('VMeals', J(N.meals(w)), 'meals ' + w);
+for (const x of J(N.dishes())) check('VDish', x, 'dish ' + x.id);
+check('VMealInfo', J(N.mealInfo()), 'mealInfo');
+check('VShop', J(N.shop(base)), 'shop');
+N.saveEvent(JSON.stringify({ name: 'Тест', date: '2027-01-12', s: '19:00', e: '20:00', rep: 'weekly' }));
+for (const x of J(N.events())) check('VEvent', x, 'event');
+check('VResult', J(N.toggleItem('2027-01-11', 'wake', 0, base + 7 * 3600e3)), 'toggleItem');
+check('VResult', J(N.setPath('app.theme', '"dark"')), 'setPath');
+
+const used = Object.keys(structs).length;
+if (process.argv.includes('--fields')) for (const [k, v] of Object.entries(structs)) console.log(k, Object.keys(v).length, Object.keys(v).join(','));
+console.log(JSON.stringify({ structs: used, errors: errors.length, first: errors.slice(0, 15) }));
+process.exit(errors.length ? 1 : 0);
