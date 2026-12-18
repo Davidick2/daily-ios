@@ -24,7 +24,7 @@ struct StatsScreen: View {
                                     .frame(width: 84, height: 84)
                                 VStack(alignment: .leading, spacing: 6) {
                                     Text("Виконано \(s.done) з \(s.total)").font(.headline)
-                                    Text("Пропущено або не відмічено: \(s.missed)").font(.subheadline).foregroundStyle(.secondary)
+                                    Text("Пропущено: \(s.missed)").font(.subheadline).foregroundStyle(.secondary)
                                     Text("Днів з відмітками: \(s.days)").font(.caption).foregroundStyle(.secondary)
                                 }
                             }

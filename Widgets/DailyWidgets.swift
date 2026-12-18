@@ -64,10 +64,10 @@ struct WRing: View {
 struct Countdown: View {
     let v: VView
     var body: some View {
-        if v.curEnd > Date() && v.curEnd.timeIntervalSince(v.curStart) > 60 && v.timerMs > 0 {
-            HStack(spacing: 3) { Text("ще"); Text(v.curEnd, style: .relative) }
-        } else if let _ = v.next, v.nextDate > Date() {
+        if v.next != nil, v.nextDate > Date() {
             HStack(spacing: 3) { Text("через"); Text(v.nextDate, style: .relative) }
+        } else if v.curEnd > Date() && v.curEnd.timeIntervalSince(v.curStart) > 60 && v.timerMs > 0 {
+            HStack(spacing: 3) { Text("ще"); Text(v.curEnd, style: .relative) }
         }
     }
 }
@@ -77,7 +77,7 @@ struct DoneButton: View {
     var compact = false
     var body: some View {
         if let a = v.mainAction {
-            Button(intent: BlockActionIntent(action: a.id, arg: a.arg, minutes: a.n)) {
+            Button(intent: BlockActionIntent(action: a.id, arg: a.arg, minutes: a.n, expectedDay: v.key)) {
                 Label(compact ? "" : a.t, systemImage: a.icon.isEmpty ? "checkmark" : a.icon)
                     .font(.caption.weight(.semibold))
                     .labelStyle(.titleAndIcon)
@@ -209,7 +209,7 @@ struct LargeView: View {
                             Text(b.title).font(.system(size: 14)).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
                         }
                         if b.type != "fixed" && !b.gap {
-                            Button(intent: BlockActionIntent(action: b.type == "manual" ? "finish" : "done", arg: b.id, minutes: 0)) {
+                            Button(intent: BlockActionIntent(action: b.type == "manual" ? "finish" : "done", arg: b.id, minutes: 0, expectedDay: v.key)) {
                                 Image(systemName: "circle").font(.system(size: 18)).frame(width: 32, height: 32)
                             }
                             .buttonStyle(.plain)

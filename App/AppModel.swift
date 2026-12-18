@@ -30,8 +30,8 @@ final class AppModel: ObservableObject {
         LiveActivityManager.shared.update()
     }
 
-    func changed(_ message: String? = nil) {
-        engine.save()
+    func changed(_ message: String? = nil, persist: Bool = true) {
+        guard !persist || engine.save() else { tick += 1; show("Дані змінилися або не вдалося зберегти. Спробуй ще раз."); return }
         haptic += 1
         now = Date()
         tick += 1
@@ -41,8 +41,8 @@ final class AppModel: ObservableObject {
     }
 
     func act(_ a: ActionSpec, at date: Date = Date()) {
-        let msg = engine.act(a, at: date)
-        changed(msg)
+        guard let msg = engine.applyAction(a, at: date) else { show("Не вдалося зберегти дію"); return }
+        changed(msg, persist: false)
     }
 
     func act(_ id: String, _ arg: String, n: Int = 0, at date: Date = Date()) {

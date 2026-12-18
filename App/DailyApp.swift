@@ -17,11 +17,13 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         let block = response.notification.request.content.userInfo["block"] as? String ?? ""
         guard !block.isEmpty else { return }
+        let expectedKey = response.notification.request.content.userInfo["key"] as? String ?? ""
+        guard expectedKey.isEmpty || expectedKey == DailyFormat.key(Date()) else { return }
         let e = Engine.shared
         e.refreshIfNeeded()
         switch response.actionIdentifier {
-        case "done": e.act(ActionSpec(id: "done", arg: block)); e.save()
-        case "snooze": e.act(ActionSpec(id: "snooze", arg: block, n: 10)); e.save()
+        case "done": e.applyAction(ActionSpec(id: "done", arg: block))
+        case "snooze": e.applyAction(ActionSpec(id: "snooze", arg: block, n: 10))
         default: return
         }
         await NotificationScheduler.shared.sync()

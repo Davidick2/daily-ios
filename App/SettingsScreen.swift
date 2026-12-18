@@ -18,6 +18,7 @@ struct SettingsScreen: View {
                     NavigationLink { SessionsView(kind: "spanish") } label: { Label("Іспанська", systemImage: "character.book.closed") }
                     NavigationLink { SessionsView(kind: "gym") } label: { Label("Тренування", systemImage: "dumbbell") }
                     NavigationLink { HomeByEditor() } label: { Label("Вдома після коледжу", systemImage: "house") }
+                    NavigationLink { CollegeView() } label: { Label("Розклад коледжу", systemImage: "graduationcap") }
                     NavigationLink { VacationList() } label: { Label("Канікули та свята", systemImage: "sun.max") }
                 }
                 Section("Нагадування") {
@@ -37,7 +38,7 @@ struct SettingsScreen: View {
                     }
                     NavigationLink { SnapshotsView() } label: { Label("Автоматичні копії", systemImage: "clock.arrow.circlepath") }
                 } header: { Text("Дані") } footer: {
-                    Text(DailyShared.isShared ? "Дані зберігаються лише на цьому iPhone, у спільній папці застосунку та віджетів. Автокопія — щодня, 14 днів." : "Спільна папка App Group недоступна: віджет показує розклад без твоїх відміток. Див. README.")
+                    Text(DailyShared.isShared ? "Дані зберігаються лише на цьому iPhone, у спільній папці застосунку та віджетів. Автокопія — щодня, 14 днів." : "Спільна папка App Group недоступна: перевір підпис застосунку й віджета.")
                 }
                 Section("Не підтверджено") {
                     ForEach(model.engine.unconfirmed(), id: \.self) { Text($0).font(.footnote) }

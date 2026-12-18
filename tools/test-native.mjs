@@ -39,6 +39,8 @@ const suite = (N, text, expect) => {
   expect(day('2026-12-15').blocks.some(b => b.id === 'spanish' && b.e === 1170), 'edited time');
   expect(!parse(N.setPath('week.wake','5')).ok, 'reject invalid edit');
   expect(parse(N.resetPath('spanish.sessions.2.1')).ok, 'reset field');
+  expect(parse(N.setPath('spanish.sessions.2','null')).ok, 'disable recurring session');
+  expect(parse(N.init(text,N.pack())).ok && !day('2026-12-15').blocks.some(b => b.id === 'spanish'), 'disabled session persists');
   const reminders = parse(N.notifications(date(gymDay,'05:00'),5,55));
   expect(reminders.length > 10 && reminders.length <= 55, 'notification limit');
   expect(new Set(reminders.map(n => n.id)).size === reminders.length, 'unique notifications');

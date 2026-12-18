@@ -2,6 +2,7 @@ import Foundation
 import JavaScriptCore
 import WidgetKit
 import UIKit
+import Darwin
 
 // MARK: - Спільний контейнер застосунку та віджетів
 
@@ -26,7 +27,13 @@ enum DailyShared {
         ids.append(defaultGroup)
         if let bid = appBundle.bundleIdentifier { ids.append("group." + bid) }
         for id in ids {
-            if let u = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: id) { return u }
+            if let u = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: id) {
+                let folder = u.appendingPathComponent("Daily", isDirectory: true)
+                do {
+                    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                    if FileManager.default.isWritableFile(atPath: folder.path) { return u }
+                } catch { continue }
+            }
         }
         return nil
     }()
@@ -42,6 +49,9 @@ enum DailyShared {
 final class DataStore {
     static let shared = DataStore()
     let dir: URL
+    private let accessLock = NSRecursiveLock()
+    private var lockDepth = 0
+    private var lockDescriptor: Int32 = -1
     var file: URL { dir.appendingPathComponent("db.json") }
     var backup: URL { dir.appendingPathComponent("db.bak.json") }
     /// Імпортований файл даних (розклад, раціон, засоби). Без нього працюють демо-дані зі збірки.
@@ -54,6 +64,28 @@ final class DataStore {
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     }
 
+    // Both the app and widget use the same advisory lock in the shared container.
+    func exclusive<T>(_ body: () -> T) -> T? {
+        accessLock.lock(); defer { accessLock.unlock() }
+        if lockDepth == 0 {
+            let path = dir.appendingPathComponent("db.lock").path
+            let fd = path.withCString { Darwin.open($0, O_CREAT | O_RDWR, mode_t(S_IRUSR | S_IWUSR)) }
+            guard fd >= 0 else { return nil }
+            guard Darwin.flock(fd, LOCK_EX) == 0 else { Darwin.close(fd); return nil }
+            lockDescriptor = fd
+        }
+        lockDepth += 1
+        defer {
+            lockDepth -= 1
+            if lockDepth == 0 {
+                Darwin.flock(lockDescriptor, LOCK_UN)
+                Darwin.close(lockDescriptor)
+                lockDescriptor = -1
+            }
+        }
+        return body()
+    }
+
     func read(_ url: URL) -> String? {
         guard let d = try? Data(contentsOf: url), let s = String(data: d, encoding: .utf8), !s.isEmpty else { return nil }
         return s
@@ -63,14 +95,15 @@ final class DataStore {
         (try? FileManager.default.attributesOfItem(atPath: file.path))?[.modificationDate] as? Date
     }
 
-    func write(_ s: String) {
+    @discardableResult func write(_ s: String) -> Bool {
         let fm = FileManager.default
         if fm.fileExists(atPath: file.path), read(file) != nil {
             try? fm.removeItem(at: backup)
             try? fm.copyItem(at: file, to: backup)
         }
-        try? Data(s.utf8).write(to: file, options: .atomic)
+        do { try Data(s.utf8).write(to: file, options: .atomic) } catch { return false }
         dailySnapshot(s)
+        return true
     }
 
     /// Одна копія на день, 14 днів.
@@ -252,14 +285,29 @@ enum DailyPhotos {
     static func file(_ name: String) -> String {
         String(name.filter { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" }) + ".jpg"
     }
-    static func save(_ list: [String: String]) {
-        guard !list.isEmpty else { return }
+    @discardableResult static func save(_ list: [String: String]) -> Int {
+        guard !list.isEmpty else { return 0 }
         let dir = DataStore.shared.photos
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        var saved = 0
         for (k, v) in list {
             guard file(k) != ".jpg", let d = Data(base64Encoded: v), UIImage(data: d) != nil else { continue }
-            try? d.write(to: dir.appendingPathComponent(file(k)), options: .atomic)
+            do { try d.write(to: dir.appendingPathComponent(file(k)), options: .atomic); saved += 1 }
+            catch { continue }
         }
+        return saved
+    }
+
+    static func export() -> [String: String] {
+        let dir = DataStore.shared.photos
+        let files = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []
+        var result: [String: String] = [:]
+        for url in files where url.pathExtension.lowercased() == "jpg" {
+            if let data = try? Data(contentsOf: url) {
+                result[url.deletingPathExtension().lastPathComponent] = data.base64EncodedString()
+            }
+        }
+        return result
     }
 }
 
@@ -336,15 +384,19 @@ final class Engine {
     func load() {
         lock.lock(); defer { lock.unlock() }
         let store = DataStore.shared
-        readDefaults()
-        let saved: Any = store.read(store.file).map { $0 as Any } ?? NSNull()
-        var r = decode(VResult.self, call("init", [defaultsText, saved]))
-        if r?.ok == false, let bak = store.read(store.backup) {
-            let r2 = decode(VResult.self, call("init", [defaultsText, bak]))
-            if r2?.ok == true { r = r2; loadNote = "Основний файл пошкоджено, відновлено резервну копію" }
+        let loaded = store.exclusive {
+            readDefaults()
+            let saved: Any = store.read(store.file).map { $0 as Any } ?? NSNull()
+            var r = decode(VResult.self, call("init", [defaultsText, saved]))
+            if r?.ok == false, let bak = store.read(store.backup) {
+                let r2 = decode(VResult.self, call("init", [defaultsText, bak]))
+                if r2?.ok == true { r = r2; loadNote = "Основний файл пошкоджено, відновлено резервну копію" }
+            }
+            if let e = r?.err, !e.isEmpty { loadNote = e }
+            stamp = store.modified
+            return true
         }
-        if let e = r?.err, !e.isEmpty { loadNote = e }
-        stamp = store.modified
+        if loaded != true { loadNote = "Не вдалося відкрити спільне сховище" }
     }
 
     /// Віджет або застосунок могли змінити файл: перечитати.
@@ -353,12 +405,17 @@ final class Engine {
         if DataStore.shared.modified != stamp { load() }
     }
 
-    func save() {
-        lock.lock()
-        DataStore.shared.write(call("pack"))
-        stamp = DataStore.shared.modified
-        lock.unlock()
-        WidgetCenter.shared.reloadAllTimelines()
+    @discardableResult func save() -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        let store = DataStore.shared
+        let success = store.exclusive {
+            guard store.modified == stamp else { load(); return false }
+            let written = store.write(call("pack"))
+            stamp = store.modified
+            return written
+        } ?? false
+        if success { WidgetCenter.shared.reloadAllTimelines() }
+        return success
     }
 
     // MARK: API
@@ -383,7 +440,7 @@ final class Engine {
     func value(_ path: String) -> Any? {
         var o: Any? = configObject()
         for p in path.split(separator: ".").map(String.init) {
-            if let d = o as? [String: Any] { o = d[p] } else if let a = o as? [Any], let i = Int(p), i < a.count { o = a[i] } else { return nil }
+            if let d = o as? [String: Any] { o = d[p] } else if let a = o as? [Any], let i = Int(p), i >= 0, i < a.count { o = a[i] } else { return nil }
         }
         return o
     }
@@ -393,6 +450,14 @@ final class Engine {
 
     @discardableResult func act(_ a: ActionSpec, at d: Date = Date()) -> String {
         decode(VResult.self, call("act", [DailyFormat.ms(d), Engine.encode(a)]))?.msg ?? ""
+    }
+    @discardableResult func applyAction(_ a: ActionSpec, at d: Date = Date()) -> String? {
+        lock.lock(); defer { lock.unlock() }
+        return DataStore.shared.exclusive {
+            refreshIfNeeded()
+            let message = act(a, at: d)
+            return save() ? message : nil
+        } ?? nil
     }
     @discardableResult func set(_ path: String, _ value: Any) -> VResult? { decode(VResult.self, call("setPath", [path, Engine.json(value)])) }
     @discardableResult func resetPath(_ path: String) -> VResult? { decode(VResult.self, call("resetPath", [path])) }
@@ -410,30 +475,55 @@ final class Engine {
     func shopMark(_ id: String, _ field: String) { call("shopMark", [id, field]) }
     func shopReset() { call("shopReset") }
     func importText(_ s: String) -> VResult? {
-        // Файл даних Daily: стає початковими даними замість демо, відмітки й історія лишаються.
-        if let d = s.data(using: .utf8), let o = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any],
-           (o["type"] as? String) == "daily.defaults", let cfg = o["cfg"] as? [String: Any] {
-            lock.lock(); defer { lock.unlock() }
-            let text = Engine.json(cfg)
-            let chk = decode(VResult.self, call("checkDefaults", [text]))
-            guard chk?.ok == true else { return chk ?? VResult(ok: false, err: "Файл даних не пройшов перевірку") }
-            let store = DataStore.shared
-            let packed = call("pack")
-            let migration = decode(VResult.self, call("checkImport", [text, packed]))
-            guard migration?.ok == true else { return migration ?? VResult(ok: false, err: "Не вдалося перевірити збережені зміни") }
-            do { try Data(text.utf8).write(to: store.defaults, options: .atomic) } catch {
-                return VResult(ok: false, err: "Не вдалося зберегти файл даних")
+        lock.lock(); defer { lock.unlock() }
+        return DataStore.shared.exclusive {
+            refreshIfNeeded()
+            // Файл даних Daily: стає початковими даними замість демо, відмітки й історія лишаються.
+            if let d = s.data(using: .utf8), let o = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any],
+               let type = o["type"] as? String, ["daily.defaults", "daily.fullbackup"].contains(type), let cfg = o["cfg"] as? [String: Any] {
+                let text = Engine.json(cfg)
+                let chk = decode(VResult.self, call("checkDefaults", [text]))
+                guard chk?.ok == true else { return chk ?? VResult(ok: false, err: "Файл даних не пройшов перевірку") }
+                let store = DataStore.shared
+                let previousPack = call("pack")
+                let previousDefaults = defaultsText
+                let previousFile = store.read(store.defaults)
+                var packed = previousPack
+                if type == "daily.fullbackup" {
+                    guard let backup = o["backup"] as? [String: Any], backup["type"] as? String == "daily.backup" else {
+                        return VResult(ok: false, err: "Повна копія не містить історії")
+                    }
+                    packed = Engine.json(backup)
+                }
+                let migration = decode(VResult.self, call("checkImport", [text, packed]))
+                guard migration?.ok == true else { return migration ?? VResult(ok: false, err: "Не вдалося перевірити збережені зміни") }
+                do { try Data(text.utf8).write(to: store.defaults, options: .atomic) } catch {
+                    return VResult(ok: false, err: "Не вдалося зберегти файл даних")
+                }
+                defaultsText = text
+                let r = decode(VResult.self, call("init", [defaultsText, packed]))
+                guard r?.ok == true, save() else {
+                    if let previousFile { try? Data(previousFile.utf8).write(to: store.defaults, options: .atomic) }
+                    else { try? FileManager.default.removeItem(at: store.defaults) }
+                    defaultsText = previousDefaults
+                    _ = call("init", [previousDefaults, previousPack])
+                    return VResult(ok: false, err: "Не вдалося зберегти імпортовані дані")
+                }
+                let photos = o["photos"] as? [String: String] ?? [:]
+                if DailyPhotos.save(photos) < photos.count { return VResult(ok: true, msg: "Дані імпортовано, деякі фото не збережено") }
+                return VResult(ok: true, msg: "Дані Daily імпортовано")
             }
-            DailyPhotos.save(o["photos"] as? [String: String] ?? [:])
-            defaultsText = text
-            let r = decode(VResult.self, call("init", [defaultsText, packed]))
-            guard r?.ok == true else { return r ?? VResult(ok: false, err: "Не вдалося завантажити дані") }
-            save()
-            return VResult(ok: true, msg: "Дані Daily імпортовано")
-        }
-        return decode(VResult.self, call("importText", [s]))
+            return decode(VResult.self, call("importText", [s]))
+        } ?? nil
     }
-    func exportText() -> String { call("pack") }
+    func exportText() -> String {
+        lock.lock(); defer { lock.unlock() }
+        let packed = call("pack")
+        guard hasPersonalData,
+              let cfg = try? JSONSerialization.jsonObject(with: Data(defaultsText.utf8)),
+              let backup = try? JSONSerialization.jsonObject(with: Data(packed.utf8)) else { return packed }
+        return Engine.json(["type": "daily.fullbackup", "version": DailyShared.version, "cfg": cfg, "backup": backup, "photos": DailyPhotos.export()] as [String: Any])
+    }
     func resetAll() { call("reset") }
     func record() { call("record", [DailyFormat.ms(Date())]) }
 }

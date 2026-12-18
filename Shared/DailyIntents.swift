@@ -15,25 +15,31 @@ struct BlockActionIntent: AppIntent {
     @Parameter(title: "Дія") var action: String
     @Parameter(title: "Справа") var arg: String
     @Parameter(title: "Хвилини") var minutes: Int
+    @Parameter(title: "Дата") var expectedDay: String
 
     init() {
         self.action = "done"
         self.arg = ""
         self.minutes = 0
+        self.expectedDay = ""
     }
 
-    init(action: String, arg: String, minutes: Int = 0) {
+    init(action: String, arg: String, minutes: Int = 0, expectedDay: String = "") {
         self.action = action
         self.arg = arg
         self.minutes = minutes
+        self.expectedDay = expectedDay
     }
 
     func perform() async throws -> some IntentResult {
         guard DailyShared.isShared else { return .result() }
         let e = Engine.shared
         e.refreshIfNeeded()
-        e.act(ActionSpec(id: action, arg: arg, n: minutes), at: Date())
-        e.save()
+        guard expectedDay.isEmpty || expectedDay == DailyFormat.key(Date()) else {
+            WidgetCenter.shared.reloadAllTimelines()
+            return .result()
+        }
+        e.applyAction(ActionSpec(id: action, arg: arg, n: minutes), at: Date())
         return .result()
     }
 }
@@ -63,8 +69,7 @@ struct CompleteCurrentIntent: AppIntent {
         let e = Engine.shared
         e.refreshIfNeeded()
         guard let v = e.view(), let a = v.mainAction else { return .result(dialog: "Зараз нічого відмічати") }
-        let msg = e.act(ActionSpec(id: a.id, arg: a.arg, n: a.n))
-        e.save()
+        guard let msg = e.applyAction(ActionSpec(id: a.id, arg: a.arg, n: a.n)) else { return .result(dialog: "Не вдалося зберегти дію") }
         let reply = msg.isEmpty ? "Готово" : msg
         return .result(dialog: "\(reply)")
     }

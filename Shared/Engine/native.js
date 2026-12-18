@@ -105,7 +105,7 @@ var N = (function () {
   }
 
   // Історія: лише дні, у яких користувач щось відмітив.
-  function touched(key) { var d = db.state.days[key]; return !!d && ((d.b && Object.keys(d.b).length) || (d.legs && Object.keys(d.legs).length) || d.woke != null); }
+  function touched(key) { var d = db.state.days[key]; return !!d && ((d.b && Object.keys(d.b).length) || (d.legs && Object.keys(d.legs).length) || (d.flags && Object.keys(d.flags).some(function (k) { return d.flags[k]; })) || d.woke != null); }
   function recordDay(key, t) {
     if (!touched(key)) return;
     var D = E.buildDay(db, key, nowFor(key, t)), i = E.dayInfo(db, key), S = (db.state.days[key] || {}).b || {}, p = prog(D);
@@ -118,7 +118,7 @@ var N = (function () {
     if (g) gym = S.gym && S.gym.st === 'done' ? 'done' : S.gym && (S.gym.st === 'skipped' || S.gym.st === 'cancelled') ? 'skip' : 'none';
     else if (E.session(db, key, 'gym') === null && db.cfg.gym.sessions[i.dow] && (i.flags.noGym || i.flags.sick)) gym = 'skip';
     var col = null;
-    if (i.kind === 'college' && db.cfg.college.hours[i.dow]) col = i.flags.noCollege || i.flags.sick ? 'absent' : (S.out && S.out.st === 'done') || (S.college && S.college.st === 'done') || ((db.state.days[key].legs || {}).out) ? 'present' : 'unknown';
+    if (i.kind === 'college' && db.cfg.college.hours[i.dow]) col = i.flags.noCollege || i.flags.sick ? 'absent' : (S.college && S.college.st === 'done') || Object.keys(S).some(function (k) { return /^les\d+$/.test(k) && S[k].st === 'done'; }) ? 'present' : 'unknown';
     db.state.hist[key] = { t: p.total, d: p.done, m: p.missed, pct: p.pct, gym: gym, col: col,
       miss: skipped.map(function (b) { return b.title; }).slice(0, 20) };
     var keys = Object.keys(db.state.hist).sort(); while (keys.length > 400) delete db.state.hist[keys.shift()];

@@ -352,6 +352,7 @@ struct ShopView: View {
 struct CollegeView: View {
     @EnvironmentObject var model: AppModel
     var body: some View {
+        let _ = model.tick
         let c = model.engine.value("college") as? [String: Any] ?? [:]
         let lessons = c["lessons"] as? [String: Any] ?? [:]
         let names = c["subjectNames"] as? [String: String] ?? [:]
@@ -370,11 +371,82 @@ struct CollegeView: View {
                             VStack(alignment: .leading) { Text(code).font(.subheadline.weight(.medium)); if let n = names[code] { Text(n).font(.caption).foregroundStyle(.secondary) } }
                         }
                     }
+                    NavigationLink("Редагувати уроки") { CollegeDayEditor(day: d) }
                 }
             }
             if let s = c["source"] as? String { Section { Text(s).font(.caption).foregroundStyle(.secondary) } }
         }
         .navigationTitle("Коледж")
+    }
+}
+
+struct CollegeDayEditor: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    let day: Int
+    @State private var lessons: [EditableLesson] = []
+    @State private var error: String?
+
+    private struct EditableLesson: Identifiable {
+        let id = UUID()
+        var start: String
+        var end: String
+        var name: String
+        var confirmed: Bool
+        var original: [String: Any] = [:]
+    }
+
+    var body: some View {
+        Form {
+            ForEach($lessons) { $lesson in
+                Section {
+                    TextField("Предмет", text: $lesson.name)
+                    DatePicker("Початок", selection: timeBinding({ lesson.start }, { lesson.start = $0 }), displayedComponents: .hourAndMinute)
+                    DatePicker("Кінець", selection: timeBinding({ lesson.end }, { lesson.end = $0 }), displayedComponents: .hourAndMinute)
+                    Toggle("Підтверджено", isOn: $lesson.confirmed)
+                    Button("Видалити урок", role: .destructive) { lessons.removeAll { $0.id == lesson.id } }
+                }
+            }
+            Button("Додати урок") {
+                let start = lessons.last?.end ?? "09:00"
+                let end = DailyFormat.hmMin(min(1439, DailyFormat.minutes(start) + 60))
+                lessons.append(EditableLesson(start: start, end: end, name: "", confirmed: true))
+            }
+            if let error { Text(error).foregroundStyle(.red) }
+        }
+        .navigationTitle(weekdayNames[day])
+        .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Зберегти", action: save) } }
+        .onAppear {
+            let rows = model.engine.value("college.lessons.\(day)") as? [[String: Any]] ?? []
+            lessons = rows.map { row in
+                EditableLesson(start: row["s"] as? String ?? "09:00", end: row["e"] as? String ?? "10:00", name: row["name"] as? String ?? "", confirmed: row["ok"] as? Bool ?? false, original: row)
+            }
+        }
+    }
+
+    private func save() {
+        let sorted = lessons.sorted { $0.start < $1.start }
+        guard sorted.allSatisfy({ !$0.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && $0.start < $0.end }),
+              zip(sorted, sorted.dropFirst()).allSatisfy({ $0.0.end <= $0.1.start }) else {
+            error = "Перевір назви, час і накладання уроків."
+            return
+        }
+        var college = model.engine.value("college") as? [String: Any] ?? [:]
+        var all = college["lessons"] as? [String: Any] ?? [:]
+        var hours = college["hours"] as? [String: Any] ?? [:]
+        all[String(day)] = sorted.map { lesson in
+            var value = lesson.original
+            value["s"] = lesson.start; value["e"] = lesson.end; value["name"] = lesson.name; value["ok"] = lesson.confirmed
+            return value
+        }
+        let confirmed = sorted.filter(\.confirmed)
+        if let first = confirmed.first, let last = confirmed.last { hours[String(day)] = [first.start, last.end] }
+        else { hours[String(day)] = NSNull() }
+        college["lessons"] = all; college["hours"] = hours
+        if let result = model.engine.set("college", college), result.ok == true {
+            model.changed("Розклад збережено")
+            dismiss()
+        } else { error = "Не вдалося зберегти розклад." }
     }
 }
 

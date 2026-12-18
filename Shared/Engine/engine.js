@@ -31,9 +31,9 @@ function DailyEngine() {
   const byId = x => Array.isArray(x) && x.length && x.every(o => isObj(o) && o.id != null);
   function merge(a, b) {
     if (byId(a) && byId(b)) { const r = a.map(o => { const s = b.find(q => q.id === o.id); return s ? merge(o, s) : o; }); b.forEach(s => { if (!a.some(o => o.id === s.id)) r.push(s); }); return r; }
-    if (!isObj(a) || !isObj(b)) return b === undefined ? a : b; const r = {}; for (const k in a) r[k] = merge(a[k], b[k]); for (const k in b) if (!(k in a)) r[k] = b[k]; return r; }
+    if (!isObj(a) || !isObj(b)) return b === undefined ? a : b; const r = {}; for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) { if (isObj(b[k]) && b[k].$dailyDeleted === true && Object.keys(b[k]).length === 1) continue; r[k] = merge(a[k], b[k]); } return r; }
   function diff(a, b) {
-    if (isObj(a) && isObj(b)) { const r = {}; for (const k in b) { const d = k in a ? diff(a[k], b[k]) : b[k]; if (d !== undefined) r[k] = d; } return Object.keys(r).length ? r : undefined; }
+    if (isObj(a) && isObj(b)) { const r = {}; for (const k of Object.keys(a)) if (!Object.prototype.hasOwnProperty.call(b, k)) r[k] = { $dailyDeleted: true }; for (const k in b) { const d = k in a ? diff(a[k], b[k]) : b[k]; if (d !== undefined) r[k] = d; } return Object.keys(r).length ? r : undefined; }
     return JSON.stringify(a) === JSON.stringify(b) ? undefined : b;
   }
   const newState = () => ({ days: {}, tasks: [], shop: { have: {}, bought: {}, extra: [], need: {} }, missing: [], events: [], alarm: null, undo: null });
