@@ -15,7 +15,7 @@ struct StatsScreen: View {
             let from = DailyFormat.key(DailyFormat.calendar.date(byAdding: .day, value: range == .day ? 0 : range == .week ? -6 : -29, to: Date()) ?? Date())
             let s = model.engine.stats(from: from, to: to)
             ScrollView {
-                VStack(spacing: 16) {
+                VStack(spacing: 12) {
                     Picker("Період", selection: $range) { ForEach(StatRange.allCases) { Text($0.rawValue).tag($0) } }.pickerStyle(.segmented)
                     if let s, s.days > 0 {
                         Card {
@@ -34,7 +34,7 @@ struct StatsScreen: View {
                                 VStack(alignment: .leading, spacing: 8) {
                                     Text("Виконання по днях").font(.subheadline.weight(.semibold))
                                     Chart(s.series) { x in
-                                        BarMark(x: .value("День", String(x.key.suffix(2))), y: .value("%", x.pct)).foregroundStyle(Color.primary)
+                                        BarMark(x: .value("День", String(x.key.suffix(2))), y: .value("%", x.pct)).foregroundStyle(DailyPalette.accent).cornerRadius(3)
                                     }
                                     .chartYScale(domain: 0...100)
                                     .frame(height: 150)
@@ -50,7 +50,7 @@ struct StatsScreen: View {
                             StatTile(title: "Коледж", value: "\(s.college.present)", note: "присутній · \(s.college.absent) пропущено")
                         }
                         if s.college.unknown > 0 {
-                            Text("Ще \(s.college.unknown) навчальних днів без відмітки дороги: присутність невідома.").font(.caption).foregroundStyle(.secondary)
+                            Text("\(s.college.unknown) навчальних днів без відмітки присутності.").font(.caption).foregroundStyle(.secondary)
                         }
                         if !s.top.isEmpty {
                             Card {
@@ -74,6 +74,7 @@ struct StatsScreen: View {
             }
             .background(Color(.systemGroupedBackground))
             .navigationTitle("Статистика")
+            .navigationBarTitleDisplayMode(.inline)
         }
     }
 }
@@ -86,7 +87,7 @@ struct StatTile: View {
         Card {
             VStack(alignment: .leading, spacing: 4) {
                 Text(title).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                Text(value).font(.title.weight(.bold).monospacedDigit()).contentTransition(.numericText())
+                Text(value).font(.title2.weight(.bold).monospacedDigit()).contentTransition(.numericText())
                 Text(note).font(.caption).foregroundStyle(.secondary).lineLimit(2)
             }
         }

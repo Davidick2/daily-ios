@@ -113,7 +113,10 @@ function DailyEngine() {
     if (opt.nb == null) {
       // Найпізніший рейс, з яким встигаєш до уроку. Якщо запас менший за налаштований, день позначається «впритул»,
       // а не переноситься на рейс на годину раніше: попередній ⟨metro⟩ їде о 06:00.
-      for (const x of ms.filter(fits).reverse()) { const b = bus.filter(v => v[1] <= x.dep - T.safeTransfer).pop(); if (b) return mk(b, x, 'bus'); }
+      const choices = ms.filter(fits).reverse().map(x => { const b = bus.filter(v => v[1] <= x.dep - T.safeTransfer).pop(); return b ? mk(b, x, 'bus') : null; }).filter(Boolean);
+      const buffered = choices.find(p => p.spare >= T.spareCollege);
+      if (buffered && (T.preferBuffer || buffered.leave >= m(db.cfg.week.wake[dowOf(key)]) + db.cfg.week.routineMin - 5)) return buffered;
+      if (choices.length) { const primary = choices[0]; if (primary.tight && buffered) primary.earlier = buffered; return primary; }
       const x0 = ms[0], b0 = bus.filter(v => v[1] <= x0.dep - T.safeTransfer).pop() || bus[0]; return mk(b0, ms.find(v => v.dep >= b0[1]) || x0, 'bus');
     }
     if (opt.at === 'transfer') { const x = ms.find(v => v.dep + T.passOffset >= opt.nb + 1); return x ? mk(null, x, 'transfer') : null; }
@@ -196,6 +199,7 @@ function DailyEngine() {
     // Калорійність прийому з PDF; якщо чогось немає вдома, перерахунок за довідником PDF.
     let k = meal.k ? meal.k.slice() : ds.length === 1 && !fr.length && ds[0].k ? ds[0].k.slice() : null, approx = false;
     if (k && out.length) { const R0 = M.ref || {}; ds.forEach(d => d.ing.concat([]).forEach(x => { if (miss.includes(x[0]) && R0[x[0]] && x[1] != null) for (let j = 0; j < 4; j++) k[j] -= R0[x[0]][j] * x[1] / 100; })); fr.forEach(x => { if (miss.includes(x[0]) && R0[x[0]] && x[1] != null) for (let j = 0; j < 4; j++) k[j] -= R0[x[0]][j] * x[1] / 100; }); approx = true; }
+    if (k && out.some(name => !(M.ref || {})[name])) k = null;
     const kcal = k ? Math.round(k[0]) : ds.length === 1 && !out.length && !fr.length ? ds[0].kcal || null : null, bzv = k ? k.slice(1).map(v => Math.round(v * 10) / 10) : null;
     const txt = ing.filter(x => x[1] != null || x[3]).map(ingText), rows = [];
     if (txt.length <= 3) rows.push(...txt); else for (let i = 0; i < txt.length; i += 2) rows.push(txt[i] + (txt[i + 1] ? ' · ' + txt[i + 1] : ''));
@@ -211,7 +215,7 @@ function DailyEngine() {
       if (x[0] !== '@') return x; const id = x.slice(1);
       if (id === 'shower') return ctx && ctx.showered ? null : 'Душ, якщо ще не приймав';
       if (id === 'alarm') return alarmText(db, ctx && ctx.key);
-      const p = C.products.find(q => q.id === id); return p && !p.off ? p.short || p.name : null;
+      const p = C.products.find(q => q.id === id); return p && !p.off && (!p.medication || p.confirmed === true) ? p.short || p.name : null;
     }).filter(Boolean);
   }
   function alarmText(db, key) {
@@ -410,7 +414,7 @@ function DailyEngine() {
     gaps.forEach(([s, e]) => { if (e - s < 1) return; if (ts.length && e - s >= 15 && s >= wake) R.push({ id: 'free' + s, cat: 'study', title: ts[0].title, s, e, type: 'flex', items: ts.slice(1, 4).map(taskLine), sub: ts[0].due ? 'До ' + shortDate(ts[0].due) : 'Можна зробити зараз', task: ts[0].id, gap: true }); else R.push({ id: 'free' + s, cat: 'free', title: 'Вільний час', s, e, type: 'flex', items: [], sub: 'До ' + hm(e), gap: true }); });
     R.sort((a, b) => a.s - b.s || a.e - b.e);
     R.forEach(b => { b.st = status(b, S[b.id], now); b.at = S[b.id] && S[b.id].at; });
-    if (pOut && pOut.tight) warn.unshift('Дорога впритул: у коледжі о ' + hm(pOut.arrive) + ', урок о ' + hm(pOut.start) + '. Час пішки від зупинки приблизний.');
+    if (pOut && pOut.tight) warn.unshift('Дорога впритул: у коледжі о ' + hm(pOut.arrive) + ', урок о ' + hm(pOut.start) + '. Час пішки приблизний.' + (pOut.earlier ? ' Рейс із запасом: вихід о ' + hm(pOut.earlier.leave) + ', підйом приблизно о ' + hm(pOut.earlier.leave - db.cfg.week.routineMin) + '.' : ''));
     if (pOut && pOut.late) warn.unshift('За розкладом запізнення ≈ ' + dur(pOut.late) + '.');
     return { key, info: i, blocks: R, wake: w, wakeAt: wake, out: pOut, ret: pRet, home, bed, warn };
   }

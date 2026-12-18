@@ -54,6 +54,19 @@ function runDailySuite(N, text, expect) {
   const d = parse(text); d.week.wake['3'] = '09:00';
   expect(parse(N.checkImport(JSON.stringify(d),backup)).ok, 'changed baseline preserves marks');
   expect(parse(N.init(JSON.stringify(d),backup)).ok && day(gymDay,'17:21').blocks.find(b => b.id === 'gym')?.st === 'done', 'restore after import');
+  expect(parse(N.setPath('week.wake.3','"10:00"')).ok, 'edit sample wake');
+  expect(parse(N.setPath('app.theme','"dark"')).ok, 'edit presentation');
+  const imported = parse(N.prepareImport(text, N.pack(), true, '[]'));
+  expect(imported.ok && parse(N.init(text,imported.packed)).ok, 'first personal baseline migration');
+  expect(parse(N.cfg()).week.wake['3'] === '08:00' && parse(N.cfg()).app.theme === 'dark', 'discard sample schedule but preserve preferences');
+  expect(day(gymDay,'17:21').blocks.find(b => b.id === 'gym')?.st === 'done', 'preserve state during first import');
+  N.setPath('week.wake.3','"10:00"');
+  const update = parse(N.prepareImport(text,N.pack(),false,'["week.wake"]'));
+  expect(update.ok && parse(N.init(text, update.packed)).ok && parse(N.cfg()).week.wake['3'] === '08:00', 'explicit confirmed baseline update');
+  expect(parse(N.day('2026-12-17', date('2026-12-17','20:00'))).progress.done === 0, 'elapsed tasks not complete');
+  const legacy = {type:'daily.backup',v:1,cfg:{week:{wake:{3:'10:00'}}},state:{days:{'2026-12-16':{b:{wake:{st:'done',at:480}},flags:{}}},events:[],tasks:[]}};
+  expect(parse(N.importLegacy(JSON.stringify(legacy))).ok, 'legacy history merge');
+  expect(day(gymDay,'17:21').blocks.find(b=>b.id==='gym')?.st==='done' && day(gymDay,'17:21').blocks.find(b=>b.id==='wake')?.st==='done' && parse(N.cfg()).week.wake['3']==='08:00', 'preserve both histories and current schedule');
   expect(new Date(day('2027-03-28').wakeMs).toISOString() === '2027-03-28T06:00:00.000Z', 'spring DST');
   expect(new Date(day('2026-10-25').wakeMs).toISOString() === '2026-10-25T07:00:00.000Z', 'autumn DST');
 }

@@ -42,10 +42,16 @@ struct DailyApp: App {
                 .environmentObject(model)
                 .environment(\.timeZone, DailyFormat.tz)
                 .preferredColorScheme(model.theme)
-                .tint(.primary)
+                .tint(DailyPalette.accent)
                 .onOpenURL { model.open(url: $0) }
                 .task {
+                    #if targetEnvironment(simulator)
+                    if !ProcessInfo.processInfo.arguments.contains("--daily-visual-test") {
+                        _ = await NotificationScheduler.shared.requestAuthorization()
+                    }
+                    #else
                     _ = await NotificationScheduler.shared.requestAuthorization()
+                    #endif
                     model.refresh()
                 }
         }
@@ -66,11 +72,12 @@ struct RootView: View {
     @EnvironmentObject var model: AppModel
 
     var body: some View {
+        let _ = model.tick
         TabView(selection: $model.tab) {
-            Tab("Сьогодні", systemImage: "sun.max", value: AppTab.today) { TodayView() }
-            Tab("Календар", systemImage: "calendar", value: AppTab.calendar) { CalendarScreen() }
-            Tab("Розпорядок", systemImage: "list.bullet.rectangle", value: AppTab.routine) { RoutineScreen() }
-            Tab("Статистика", systemImage: "chart.bar", value: AppTab.stats) { StatsScreen() }
+            Tab("Сьогодні", systemImage: "sun.max", value: AppTab.today) { if model.engine.hasPersonalData { TodayView() } else { ImportRequiredView() } }
+            Tab("Календар", systemImage: "calendar", value: AppTab.calendar) { if model.engine.hasPersonalData { CalendarScreen() } else { ImportRequiredView() } }
+            Tab("Розпорядок", systemImage: "list.bullet.rectangle", value: AppTab.routine) { if model.engine.hasPersonalData { RoutineScreen() } else { ImportRequiredView() } }
+            Tab("Статистика", systemImage: "chart.bar", value: AppTab.stats) { if model.engine.hasPersonalData { StatsScreen() } else { ImportRequiredView() } }
             Tab("Налаштування", systemImage: "gearshape", value: AppTab.settings) { SettingsScreen() }
         }
         .overlay(alignment: .top) {
@@ -85,5 +92,23 @@ struct RootView: View {
         }
         .animation(.snappy, value: model.toast)
         .sensoryFeedback(.success, trigger: model.haptic)
+    }
+}
+
+struct ImportRequiredView: View {
+    @EnvironmentObject var model: AppModel
+    var body: some View {
+        NavigationStack {
+            ContentUnavailableView {
+                Label("Налаштуй Daily", systemImage: "calendar.badge.plus")
+            } description: {
+                Text("Імпортуй свій розклад, щоб активувати календар, нагадування та віджет.")
+            } actions: {
+                Button("Імпортувати дані") { model.tab = .settings }
+                    .buttonStyle(DailyPrimaryButtonStyle())
+            }
+            .navigationTitle("Daily")
+            .navigationBarTitleDisplayMode(.inline)
+        }
     }
 }

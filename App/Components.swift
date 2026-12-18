@@ -1,5 +1,22 @@
 import SwiftUI
 
+enum DailyPalette {
+    static let accent = Color(red: 0.13, green: 0.48, blue: 0.43)
+}
+
+struct DailyPrimaryButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(Color(.systemBackground))
+            .padding(.horizontal, 16)
+            .frame(minHeight: 48)
+            .background(Color.primary.opacity(configuration.isPressed ? 0.76 : 1), in: RoundedRectangle(cornerRadius: 16))
+            .scaleEffect(configuration.isPressed ? 0.98 : 1)
+            .animation(.smooth(duration: 0.18), value: configuration.isPressed)
+    }
+}
+
 /// Картка: спокійна площина з тонкою межею, як у Reminders і Fitness.
 struct Card<Content: View>: View {
     var padding: CGFloat = 16
@@ -8,7 +25,8 @@ struct Card<Content: View>: View {
         content
             .padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Color.primary.opacity(0.06), lineWidth: 1))
     }
 }
 
@@ -27,7 +45,7 @@ struct BlockGlyph: View {
     var body: some View {
         ZStack {
             Circle().fill(state == "now" ? Color.primary : Color(.tertiarySystemFill))
-            Image(systemName: state == "done" || state == "past" ? "checkmark" : state == "skipped" ? "forward.end" : symbol)
+            Image(systemName: state == "done" ? "checkmark" : state == "skipped" ? "forward.end" : symbol)
                 .font(.system(size: size * 0.42, weight: .semibold))
                 .foregroundStyle(state == "now" ? Color(.systemBackground) : state == "done" || state == "past" ? Color.secondary : Color.primary)
         }
@@ -38,7 +56,7 @@ struct BlockGlyph: View {
 struct StatusText: View {
     let st: String
     var body: some View {
-        let t: String = ["done": "Виконано", "skipped": "Пропущено", "overdue": "Не відмічено", "moved": "Перенесено", "cancelled": "Скасовано", "now": "Зараз"][st] ?? ""
+        let t: String = ["done": "Виконано", "skipped": "Пропущено", "overdue": "Не відмічено", "past": "Не відмічено", "moved": "Перенесено", "cancelled": "Скасовано", "now": "Зараз"][st] ?? ""
         if !t.isEmpty {
             Text(t).font(.caption.weight(st == "now" ? .semibold : .regular)).foregroundStyle(st == "now" ? .primary : .secondary)
         }

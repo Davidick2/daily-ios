@@ -39,19 +39,34 @@ struct BlockSheet: View {
                         }
                         Text("Плановий розклад, збережений у застосунку. Даних про затримки немає.").font(.caption).foregroundStyle(.secondary)
                     }
+                } else if b.cat == "meal", let meal = model.engine.meals(dow: DailyFormat.calendar.component(.weekday, from: DailyFormat.date(key)) - 1)?.menu.first(where: { $0.id == b.meal }) {
+                    Section("Інгредієнти") {
+                        ForEach(meal.rows, id: \.self) { Text($0) }
+                        ForEach(meal.dishes, id: \.self) { id in
+                            if let dish = model.engine.dishes().first(where: { $0.id == id }) {
+                                NavigationLink("Рецепт і грамування") { DishView(d: dish) }
+                            }
+                        }
+                    }
                 } else if !b.items.isEmpty {
                     Section(b.cat == "meal" ? "Склад" : "Чекліст") {
                         ForEach(Array(b.items.enumerated()), id: \.offset) { i, s in
                             let on = (b.chk ?? []).contains(i)
+                            let product = model.engine.care()?.products.first(where: { !$0.name.isEmpty && ($0.short == s || $0.name == s) })
                             Button {
                                 model.engine.toggleItem(key, block: b.id, index: i); model.changed()
                             } label: {
                                 HStack(spacing: 12) {
                                     Image(systemName: on ? "checkmark.circle.fill" : "circle").font(.title3).foregroundStyle(on ? .primary : .secondary)
                                     Text(s).strikethrough(on, color: .secondary).foregroundStyle(on ? .secondary : .primary)
+                                    Spacer(minLength: 4)
+                                    if let product, let photo = DailyPhotos.image(product.photo) {
+                                        Image(uiImage: photo).resizable().scaledToFill().frame(width: 42, height: 42).clipShape(RoundedRectangle(cornerRadius: 8))
+                                    }
                                 }
                             }
                             .disabled(!today)
+                            if let product { NavigationLink("Інструкція засобу") { ProductDetail(p: product) }.font(.caption) }
                         }
                     }
                 }

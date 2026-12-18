@@ -8,7 +8,7 @@ import Darwin
 
 enum DailyShared {
     static let defaultGroup = "group.ua.daily.app"
-    static let version = "2.0"
+    static let version = "2.1"
 
     /// Застосунок і віджет усередині нього: у розширенні Bundle.main вказує на .appex.
     static var appBundle: Bundle {
@@ -20,12 +20,18 @@ enum DailyShared {
     /// App Group. Інструменти безкоштовного підписання можуть змінити ідентифікатор групи,
     /// AltStore записує новий у ALTAppGroups. Тому перевіряються всі варіанти.
     static let groupURL: URL? = {
-        var ids: [String] = []
-        for b in [Bundle.main, appBundle] {
-            if let list = b.object(forInfoDictionaryKey: "ALTAppGroups") as? [String] { ids.append(contentsOf: list) }
+        var ids: [String]
+        if let signed = SigningInfo.commonGroups {
+            // Both signatures were readable: only try the groups actually granted to both targets.
+            ids = signed
+        } else {
+            ids = SigningInfo.app.profileGroups ?? []
+            for b in [Bundle.main, appBundle] {
+                if let list = b.object(forInfoDictionaryKey: "ALTAppGroups") as? [String] { ids.append(contentsOf: list) }
+            }
+            ids.append(defaultGroup)
+            if let bid = appBundle.bundleIdentifier { ids.append("group." + bid) }
         }
-        ids.append(defaultGroup)
-        if let bid = appBundle.bundleIdentifier { ids.append("group." + bid) }
         for id in ids {
             if let u = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: id) {
                 let folder = u.appendingPathComponent("Daily", isDirectory: true)
@@ -62,6 +68,22 @@ final class DataStore {
     private init() {
         dir = DailyShared.containerURL.appendingPathComponent("Daily", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        // A corrected signing profile may make the group available after a previous local-only install.
+        if DailyShared.isShared && Bundle.main.bundleURL.pathExtension != "appex" {
+            let fm = FileManager.default
+            let old = fm.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("Daily", isDirectory: true)
+            if old != dir {
+                _ = exclusive {
+                    guard !fm.fileExists(atPath: file.path), !fm.fileExists(atPath: defaults.path) else { return }
+                    for name in ["defaults.json", "db.json", "db.bak.json", "photos", "backups"] {
+                        let source = old.appendingPathComponent(name)
+                        if fm.fileExists(atPath: source.path) {
+                            try? fm.copyItem(at: source, to: dir.appendingPathComponent(name))
+                        }
+                    }
+                }
+            }
+        }
     }
 
     // Both the app and widget use the same advisory lock in the shared container.
@@ -181,7 +203,7 @@ struct VBlock: Codable, Hashable, Identifiable {
     var start: Date { DailyFormat.fromMs(sMs) }
     var end: Date { DailyFormat.fromMs(eMs) }
     var isClosed: Bool { st == "done" || st == "skipped" || st == "cancelled" }
-    var isDone: Bool { st == "done" || (type == "fixed" && st == "past") }
+    var isDone: Bool { st == "done" }
     var symbol: String { DailySymbols.safe(icon) }
 }
 
@@ -241,6 +263,7 @@ struct VNotif: Codable, Hashable { var id: String; var at: Double; var title: St
 struct VProduct: Codable, Hashable, Identifiable {
     var id: String; var name: String; var short: String?; var when: String?; var how: String?
     var confirmed: Bool?; var source: String?; var off: Bool?; var photo: String?
+    var category: String?; var purpose: String?; var caution: String?; var medication: Bool?
 }
 struct VCareItem: Codable, Hashable { var text: String; var id: String }
 struct VCare: Codable, Hashable { var products: [VProduct]; var lists: [String: [VCareItem]]; var notAdded: [String]; var source: String }
@@ -253,6 +276,7 @@ struct VMeals: Codable, Hashable { var menu: [VMeal]; var total: [Double]?; var 
 struct VDish: Codable, Hashable, Identifiable {
     var id: String; var name: String; var ingText: [String]; var steps: [String]; var prep: String?; var portions: Double?
     var heat: String?; var fresh: String?; var minutes: Double?; var store: String?; var extra: Bool?; var k: [Double]?
+    var src: String?
 }
 struct VMealInfo: Codable, Hashable { var safety: [String]; var weigh: String; var source: String }
 struct VShopItem: Codable, Hashable, Identifiable { var id: String; var text: String; var name: String; var have: Bool; var bought: Bool; var extra: String; var es: String }
@@ -262,6 +286,7 @@ struct VEvent: Codable, Hashable, Identifiable {
     var place: String?; var note: String?; var rep: String?; var until: String?; var skip: [String]?
 }
 struct VResult: Codable, Hashable { var ok: Bool?; var err: String?; var msg: String?; var id: String? }
+struct VImportPlan: Codable { var ok: Bool; var err: String?; var packed: String? }
 
 struct ActionSpec: Codable, Hashable {
     var id: String; var arg: String = ""; var n: Int = 0; var to: Int? = nil; var text: String? = nil
@@ -345,7 +370,11 @@ final class Engine {
         }
     }
 
-    var hasPersonalData: Bool { FileManager.default.fileExists(atPath: DataStore.shared.defaults.path) }
+    var hasPersonalData: Bool {
+        guard FileManager.default.fileExists(atPath: DataStore.shared.defaults.path),
+              let cfg = (try? JSONSerialization.jsonObject(with: Data(defaultsText.utf8))) as? [String: Any] else { return false }
+        return cfg["_fixture"] == nil
+    }
 
     // MARK: виклик JS
 
@@ -483,6 +512,7 @@ final class Engine {
             // Файл даних Daily: стає початковими даними замість демо, відмітки й історія лишаються.
             if let d = s.data(using: .utf8), let o = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any],
                let type = o["type"] as? String, ["daily.defaults", "daily.fullbackup"].contains(type), let cfg = o["cfg"] as? [String: Any] {
+                guard cfg["_fixture"] == nil else { return VResult(ok: false, err: "Це демонстраційний файл, потрібні персональні дані") }
                 let text = Engine.json(cfg)
                 let chk = decode(VResult.self, call("checkDefaults", [text]))
                 guard chk?.ok == true else { return chk ?? VResult(ok: false, err: "Файл даних не пройшов перевірку") }
@@ -496,10 +526,22 @@ final class Engine {
                         return VResult(ok: false, err: "Повна копія не містить історії")
                     }
                     packed = Engine.json(backup)
+                } else {
+                    let paths = Engine.json(o["replacePaths"] as? [String] ?? [])
+                    let plan = decode(VImportPlan.self, call("prepareImport", [text, packed, !hasPersonalData, paths]))
+                    guard let plan, plan.ok, let migrated = plan.packed else {
+                        return VResult(ok: false, err: plan?.err ?? "Не вдалося підготувати імпорт")
+                    }
+                    packed = migrated
                 }
                 let migration = decode(VResult.self, call("checkImport", [text, packed]))
                 guard migration?.ok == true else { return migration ?? VResult(ok: false, err: "Не вдалося перевірити збережені зміни") }
-                do { try Data(text.utf8).write(to: store.defaults, options: .atomic) } catch {
+                do {
+                    try FileManager.default.createDirectory(at: store.snapshots, withIntermediateDirectories: true)
+                    let before = store.snapshots.appendingPathComponent("before-import-" + UUID().uuidString + ".json")
+                    try Data(exportText().utf8).write(to: before, options: .atomic)
+                    try Data(text.utf8).write(to: store.defaults, options: .atomic)
+                } catch {
                     return VResult(ok: false, err: "Не вдалося зберегти файл даних")
                 }
                 defaultsText = text
@@ -515,7 +557,16 @@ final class Engine {
                 if DailyPhotos.save(photos) < photos.count { return VResult(ok: true, msg: "Дані імпортовано, деякі фото не збережено") }
                 return VResult(ok: true, msg: "Дані Daily імпортовано")
             }
-            return decode(VResult.self, call("importText", [s]))
+            // Legacy Scriptable history files intentionally keep the current confirmed native schedule.
+            var function = "importText"
+            if let d = s.data(using: .utf8), let old = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any],
+               old["type"] as? String == "daily.backup", old["_origin"] as? String == "scriptable" {
+                guard hasPersonalData else { return VResult(ok: false, err: "Спочатку імпортуй актуальні персональні дані") }
+                function = "importLegacy"
+            }
+            let result = decode(VResult.self, call(function, [s]))
+            if result?.ok == true, !save() { return VResult(ok: false, err: "Не вдалося записати імпорт") }
+            return result
         } ?? nil
     }
     func exportText() -> String {
@@ -529,4 +580,3 @@ final class Engine {
     func resetAll() { call("reset") }
     func record() { call("record", [DailyFormat.ms(Date())]) }
 }
-

@@ -8,9 +8,12 @@ Payload/
 # Приватні джерела, фотографії та локальні результати
 private/
 data/overrides.json
+data/menu-v2.mjs
 tools/gen.mjs
 Resources/Assets.xcassets/care-*.imageset/
 PROGRESS.md
+INSTALL-IPHONE.md
+RETIRE-SCRIPTABLE.md
 *.zip
 *.log
 

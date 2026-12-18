@@ -16,7 +16,7 @@ struct CalendarScreen: View {
         NavigationStack {
             let _ = model.tick
             ScrollView {
-                VStack(spacing: 16) {
+                VStack(spacing: 12) {
                     Picker("Вигляд", selection: $mode) { ForEach(CalMode.allCases) { Text($0.rawValue).tag($0) } }
                         .pickerStyle(.segmented)
                     switch mode {
@@ -99,12 +99,12 @@ struct MonthGrid: View {
                         Button { withAnimation(.snappy) { selected = d.key } } label: {
                             VStack(spacing: 3) {
                                 Text("\(day)").font(.callout.weight(isToday || sel ? .bold : .regular).monospacedDigit())
-                                    .foregroundStyle(sel ? Color(.systemBackground) : off ? .secondary : .primary)
+                                    .foregroundStyle(sel ? Color.white : off ? .secondary : .primary)
                                     .frame(width: 32, height: 32)
-                                    .background(Circle().fill(sel ? Color.primary : .clear))
-                                    .overlay(Circle().stroke(Color.primary, lineWidth: isToday && !sel ? 1.2 : 0))
+                                    .background(Circle().fill(sel ? DailyPalette.accent : .clear))
+                                    .overlay(Circle().stroke(DailyPalette.accent, lineWidth: isToday && !sel ? 1.5 : 0))
                                 HStack(spacing: 2) {
-                                    ForEach(DayMarks(d: d).symbols.prefix(3), id: \.self) { _ in Circle().fill(Color.primary.opacity(0.55)).frame(width: 4, height: 4) }
+                                    ForEach(DayMarks(d: d).symbols.prefix(3), id: \.self) { _ in Circle().fill(DailyPalette.accent).frame(width: 4, height: 4) }
                                     if let h = d.hist, h.t > 0 { Capsule().fill(Color.primary).frame(width: CGFloat(max(2, h.pct / 10)), height: 2) }
                                 }
                                 .frame(height: 5)
@@ -147,7 +147,7 @@ struct WeekStrip: View {
                         if let p = d?.progress, k <= model.todayKey, p.done + p.missed > 0 { Text("\(p.pct)%").font(.caption.monospacedDigit()).foregroundStyle(.secondary) }
                     }
                     .padding(12)
-                    .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(k == selected ? Color.primary.opacity(0.08) : Color(.secondarySystemGroupedBackground)))
+                    .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(k == selected ? DailyPalette.accent.opacity(0.12) : Color(.systemBackground)))
                 }
                 .buttonStyle(.plain)
             }
@@ -156,10 +156,11 @@ struct WeekStrip: View {
 
     private func summary(_ d: VDay?) -> String {
         guard let d else { return "" }
-        let keep: Set<String> = ["college", "spanish", "gym", "event", "mealprep"]
-        let main = d.visible.filter { keep.contains($0.cat) || $0.id == "college" || $0.id == "gym" || $0.id == "spanish" }
-        let wake = DailyFormat.hm(d.wakeMs)
-        return (["Підйом " + wake] + main.prefix(4).map { DailyFormat.hmMin(Int($0.s)) + " " + $0.title }).joined(separator: " · ")
+        var summary = ["Підйом " + DailyFormat.hm(d.wakeMs)]
+        let lessons = d.visible.filter { $0.cat == "college" && !$0.brk && $0.lesson >= 0 }
+        if let first = lessons.first, let last = lessons.last { summary.append("Коледж " + DailyFormat.hmMin(Int(first.s)) + "–" + DailyFormat.hmMin(Int(last.e))) }
+        summary += d.visible.filter { ["gym", "spanish", "mealprep"].contains($0.id) || $0.cat == "custom" }.map { DailyFormat.hmMin(Int($0.s)) + " " + $0.title }
+        return summary.joined(separator: " · ")
     }
 }
 
@@ -168,6 +169,7 @@ struct DayDetail: View {
     @EnvironmentObject var model: AppModel
     let key: String
     let onEdit: (VEvent) -> Void
+    @State private var selectedBlock: VBlock?
 
     var body: some View {
         let d = model.engine.day(key)
@@ -207,9 +209,10 @@ struct DayDetail: View {
                 }
             }
             if let d {
-                DayTimeline(day: d, now: Date(), currentId: key == model.todayKey ? model.engine.view()?.id : nil, onOpen: { _ in })
+                DayTimeline(day: d, now: Date(), currentId: key == model.todayKey ? model.engine.view()?.id : nil, onOpen: { selectedBlock = $0 })
             }
         }
+        .sheet(item: $selectedBlock) { BlockSheet(block: $0, key: key).presentationDetents([.medium, .large]) }
     }
 }
 

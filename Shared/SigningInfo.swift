@@ -1,0 +1,107 @@
+import Foundation
+
+/// Reads the entitlements from the installed executable's Mach-O signature and its profile.
+/// The result remains on the device; the profile itself is never exported.
+struct SigningInfo {
+    let bundle: Bundle
+    let signature: [String: Any]?
+    let profile: [String: Any]?
+
+    init(bundle: Bundle) {
+        self.bundle = bundle
+        self.signature = Self.signedEntitlements(bundle)
+        self.profile = Self.profileEntitlements(bundle)
+    }
+
+    var signedGroups: [String]? { signature.map { $0["com.apple.security.application-groups"] as? [String] ?? [] } }
+    var profileGroups: [String]? { profile.map { $0["com.apple.security.application-groups"] as? [String] ?? [] } }
+    var team: String? { signature?["com.apple.developer.team-identifier"] as? String }
+    var profileTeam: String? { profile?["com.apple.developer.team-identifier"] as? String }
+
+    private static func uint32(_ data: Data, _ offset: Int, big: Bool = false) -> UInt32? {
+        guard offset >= 0, offset <= data.count - 4 else { return nil }
+        let bytes = data.subdata(in: offset..<offset + 4)
+        return (big ? bytes : Data(bytes.reversed())).reduce(UInt32(0)) { ($0 << 8) | UInt32($1) }
+    }
+
+    private static func plist(_ bytes: Data) -> [String: Any]? {
+        (try? PropertyListSerialization.propertyList(from: bytes, options: [], format: nil)) as? [String: Any]
+    }
+
+    private static func signedEntitlements(_ bundle: Bundle) -> [String: Any]? {
+        guard let executable = bundle.executableURL,
+              let data = try? Data(contentsOf: executable, options: .mappedIfSafe),
+              uint32(data, 0) == 0xfeedfacf, let count = uint32(data, 16), count < 10_000 else { return nil }
+        var cursor = 32
+        for _ in 0..<count {
+            guard let command = uint32(data, cursor), let size = uint32(data, cursor + 4), size >= 8,
+                  Int(size) <= data.count - cursor else { return nil }
+            defer { cursor += Int(size) }
+            guard command == 0x1d else { continue }  // LC_CODE_SIGNATURE
+            guard let signatureOffset = uint32(data, cursor + 8), let signatureSize = uint32(data, cursor + 12),
+                  Int(signatureOffset) <= data.count - Int(signatureSize) else { return nil }
+            let start = Int(signatureOffset), end = start + Int(signatureSize)
+            guard uint32(data, start, big: true) == 0xfade0cc0,
+                  let blobs = uint32(data, start + 8, big: true), blobs < 10_000 else { return nil }
+            for i in 0..<Int(blobs) {
+                let index = start + 12 + i * 8
+                guard index + 8 <= end, let slot = uint32(data, index, big: true),
+                      let offset = uint32(data, index + 4, big: true) else { return nil }
+                guard slot == 5 else { continue }  // CSSLOT_ENTITLEMENTS (XML)
+                let blob = start + Int(offset)
+                guard blob + 8 <= end, uint32(data, blob, big: true) == 0xfade7171,
+                      let length = uint32(data, blob + 4, big: true), length >= 8,
+                      Int(length) <= end - blob else { return nil }
+                var payload = data.subdata(in: blob + 8..<blob + Int(length))
+                while payload.last == 0 { payload.removeLast() }
+                return plist(payload)
+            }
+            return nil
+        }
+        return nil
+    }
+
+    private static func profileEntitlements(_ bundle: Bundle) -> [String: Any]? {
+        let url = bundle.bundleURL.appendingPathComponent("embedded.mobileprovision")
+        guard let data = try? Data(contentsOf: url),
+              let start = data.range(of: Data("<?xml".utf8)),
+              let end = data.range(of: Data("</plist>".utf8), in: start.lowerBound..<data.endIndex),
+              let result = plist(data.subdata(in: start.lowerBound..<end.upperBound)) else { return nil }
+        return result["Entitlements"] as? [String: Any]
+    }
+
+    static let app = SigningInfo(bundle: DailyShared.appBundle)
+    static let widget: SigningInfo? = {
+        if Bundle.main.bundleURL.pathExtension == "appex" { return SigningInfo(bundle: Bundle.main) }
+        guard let url = DailyShared.appBundle.builtInPlugInsURL?.appendingPathComponent("DailyWidgets.appex"),
+              let bundle = Bundle(url: url) else { return nil }
+        return SigningInfo(bundle: bundle)
+    }()
+
+    static var commonGroups: [String]? {
+        guard let appGroups = app.signedGroups, let widgetGroups = widget?.signedGroups else { return nil }
+        var allowed = Set(appGroups).intersection(widgetGroups)
+        if let profile = app.profileGroups { allowed.formIntersection(profile) }
+        if let profile = widget?.profileGroups { allowed.formIntersection(profile) }
+        return allowed.sorted()
+    }
+
+    static func report() -> String {
+        func groups(_ values: [String]?) -> String {
+            guard let values else { return "Не вдалося прочитати" }
+            return values.isEmpty ? "Відсутні" : values.joined(separator: ", ")
+        }
+        let teamMatches = app.team != nil && app.team == widget?.team
+        return [
+            "Застосунок: " + (app.bundle.bundleIdentifier ?? "—"),
+            "Віджет: " + (widget?.bundle.bundleIdentifier ?? "—"),
+            "Team ID збігається: " + (teamMatches ? "так" : "ні / невідомо"),
+            "Групи підпису застосунку: " + groups(app.signedGroups),
+            "Групи профілю застосунку: " + groups(app.profileGroups),
+            "Групи підпису віджета: " + groups(widget?.signedGroups),
+            "Групи профілю віджета: " + groups(widget?.profileGroups),
+            "Спільні дозволені групи: " + groups(commonGroups),
+            "Запис у спільний контейнер: " + (DailyShared.isShared ? "доступний" : "недоступний")
+        ].joined(separator: "\n")
+    }
+}

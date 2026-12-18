@@ -13,6 +13,15 @@ struct SettingsScreen: View {
         NavigationStack {
             let _ = model.tick
             Form {
+                Section {
+                    Label(model.engine.hasPersonalData ? "Персональний розклад активний" : "Потрібен персональний розклад", systemImage: model.engine.hasPersonalData ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
+                        .foregroundStyle(model.engine.hasPersonalData ? DailyPalette.accent : .orange)
+                    Button { importing = true } label: { Label("Імпортувати особисті дані", systemImage: "square.and.arrow.down") }
+                    Button { exportDoc = JSONDoc(text: model.engine.exportText()); exporting = true } label: { Label("Експорт резервної копії (JSON)", systemImage: "square.and.arrow.up") }
+                } header: { Text("Мій профіль") } footer: {
+                    if !model.engine.hasPersonalData { Text("Поки дані не імпортовано, персональні сповіщення та віджет вимкнені.") }
+                }
+                if model.engine.hasPersonalData {
                 Section("Розклад") {
                     NavigationLink { WakeSleepEditor() } label: { Label("Підйом і сон", systemImage: "alarm") }
                     NavigationLink { SessionsView(kind: "spanish") } label: { Label("Іспанська", systemImage: "character.book.closed") }
@@ -20,6 +29,7 @@ struct SettingsScreen: View {
                     NavigationLink { HomeByEditor() } label: { Label("Вдома після коледжу", systemImage: "house") }
                     NavigationLink { CollegeView() } label: { Label("Розклад коледжу", systemImage: "graduationcap") }
                     NavigationLink { VacationList() } label: { Label("Канікули та свята", systemImage: "sun.max") }
+                }
                 }
                 Section("Нагадування") {
                     NavigationLink { NotificationSettings() } label: { Label("Сповіщення", systemImage: "bell") }
@@ -31,11 +41,7 @@ struct SettingsScreen: View {
                     NavigationLink { WidgetSettings() } label: { Label("Віджети", systemImage: "square.grid.2x2") }
                 }
                 Section {
-                    Button { exportDoc = JSONDoc(text: model.engine.exportText()); exporting = true } label: { Label("Експорт резервної копії (JSON)", systemImage: "square.and.arrow.up") }
-                    Button { importing = true } label: { Label("Імпорт файла даних або копії", systemImage: "square.and.arrow.down") }
-                    if !model.engine.hasPersonalData {
-                        Text("Зараз працює демо-розклад. Щоб завантажити свій, імпортуй файл Daily-data.json.").font(.footnote).foregroundStyle(.secondary)
-                    }
+                    NavigationLink { SigningDiagnosticsView() } label: { Label("Підпис і спільне сховище", systemImage: "checkmark.shield") }
                     NavigationLink { SnapshotsView() } label: { Label("Автоматичні копії", systemImage: "clock.arrow.circlepath") }
                 } header: { Text("Дані") } footer: {
                     Text(DailyShared.isShared ? "Дані зберігаються лише на цьому iPhone, у спільній папці застосунку та віджетів. Автокопія — щодня, 14 днів." : "Спільна папка App Group недоступна: перевір підпис застосунку й віджета.")
@@ -60,12 +66,27 @@ struct SettingsScreen: View {
                 let ok = url.startAccessingSecurityScopedResource(); defer { if ok { url.stopAccessingSecurityScopedResource() } }
                 guard let d = try? Data(contentsOf: url), let s = String(data: d, encoding: .utf8) else { model.show("Не вдалося прочитати файл"); return }
                 let res = model.engine.importText(s)
-                if res?.ok == true { model.changed(res?.msg ?? "Імпортовано") } else { model.show(res?.err ?? "Не імпортовано") }
+                if res?.ok == true { model.changed(res?.msg ?? "Імпортовано", persist: false) } else { model.show(res?.err ?? "Не імпортовано") }
             }
             .confirmationDialog("Скинути всі дані? Відмітки, історія і твої зміни зникнуть. Перед цим зроби експорт.", isPresented: $confirmReset, titleVisibility: .visible) {
                 Button("Скинути", role: .destructive) { model.engine.resetAll(); model.changed("Дані скинуто") }
             }
         }
+    }
+}
+
+struct SigningDiagnosticsView: View {
+    var body: some View {
+        List {
+            Section {
+                Label(DailyShared.isShared ? "Спільне сховище доступне" : "Спільне сховище недоступне", systemImage: DailyShared.isShared ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                    .foregroundStyle(DailyShared.isShared ? DailyPalette.accent : .orange)
+                Text(SigningInfo.report()).font(.footnote.monospaced()).textSelection(.enabled)
+            } footer: {
+                Text("Це дані фактично встановлених підписів і профілів. Для роботи віджета обидві цілі повинні мати спільну дозволену групу та доступ до її контейнера.")
+            }
+        }
+        .navigationTitle("Підпис і сховище")
     }
 }
 
@@ -217,7 +238,7 @@ struct SnapshotsView: View {
             Button("Відновити", role: .destructive) {
                 if let u = pick, let s = DataStore.shared.read(u) {
                     let r = model.engine.importText(s)
-                    if r?.ok == true { model.changed("Відновлено") } else { model.show(r?.err ?? "Не вдалося") }
+                    if r?.ok == true { model.changed("Відновлено", persist: false) } else { model.show(r?.err ?? "Не вдалося") }
                 }
                 pick = nil
             }

@@ -66,3 +66,34 @@ jobs:
           name: build-log
           path: build.log
           retention-days: 7
+
+      - name: Visual check on iPhone 17 simulator (fictional data)
+        continue-on-error: true
+        run: |
+          DEVICE=$(xcrun simctl list devices available -j | node -e 'let s="";process.stdin.on("data",x=>s+=x);process.stdin.on("end",()=>{const d=Object.values(JSON.parse(s).devices).flat().find(x=>x.isAvailable&&x.name==="iPhone 17");if(d)console.log(d.udid)})')
+          if [ -z "$DEVICE" ]; then echo "iPhone 17 simulator is unavailable"; exit 0; fi
+          xcrun simctl boot "$DEVICE" || true
+          xcrun simctl bootstatus "$DEVICE" -b
+          xcodebuild -project Daily.xcodeproj -scheme Daily -configuration Debug -sdk iphonesimulator \
+            -destination "platform=iOS Simulator,id=$DEVICE" -derivedDataPath sim-build \
+            CODE_SIGNING_ALLOWED=NO build > sim-build.log 2>&1 || { grep -E "error:|BUILD FAILED" sim-build.log; exit 1; }
+          xcrun simctl install "$DEVICE" sim-build/Build/Products/Debug-iphonesimulator/Daily.app
+          CONTAINER=$(xcrun simctl get_app_container "$DEVICE" ua.daily.app data)
+          mkdir -p "$CONTAINER/Documents/Daily" screenshots
+          node -e 'const fs=require("fs");const f=JSON.parse(fs.readFileSync("Shared/Engine/defaults.json"));delete f._fixture;fs.writeFileSync(process.argv[1],JSON.stringify(f))' "$CONTAINER/Documents/Daily/defaults.json"
+          xcrun simctl launch "$DEVICE" ua.daily.app --daily-visual-test
+          for theme in light dark; do
+            xcrun simctl ui "$DEVICE" appearance "$theme"
+            for tab in today calendar routine stats settings; do
+              xcrun simctl openurl "$DEVICE" "daily://$tab"
+              sleep 2
+              xcrun simctl io "$DEVICE" screenshot "screenshots/$theme-$tab.png"
+            done
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: simulator-screenshots
+          path: screenshots/*.png
+          if-no-files-found: ignore
+          retention-days: 7

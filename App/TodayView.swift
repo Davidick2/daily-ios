@@ -29,7 +29,7 @@ struct TodayView: View {
                 }
                 .background(Color(.systemGroupedBackground))
                 .navigationTitle(DailyFormat.title(ctx.date))
-                .navigationBarTitleDisplayMode(.large)
+                .navigationBarTitleDisplayMode(.inline)
             }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) { DayModeMenu() }
@@ -59,7 +59,7 @@ struct NowCard: View {
                 if !v.time.isEmpty { Text(v.time).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary) }
             }
             .foregroundStyle(.secondary)
-            Text(v.title).font(.title.weight(.bold)).fixedSize(horizontal: false, vertical: true)
+            Text(v.title).font(.title2.weight(.bold)).fixedSize(horizontal: false, vertical: true)
             if !v.sub.isEmpty { Text(v.sub).font(.subheadline).foregroundStyle(.secondary) }
             if !v.items.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
@@ -73,14 +73,14 @@ struct NowCard: View {
                     .tint(.primary)
             }
             if !v.note.isEmpty && v.note != "За плановим розкладом" { Text(v.note).font(.footnote).foregroundStyle(.secondary) }
-            HStack(spacing: 10) {
+            VStack(spacing: 8) {
                 ForEach(v.actions, id: \.self) { a in
                     if a.main {
-                        Button { model.act(a.id, a.arg, n: a.n) } label: { Label(a.t, systemImage: a.icon).frame(maxWidth: .infinity) }
-                            .buttonStyle(.glassProminent).controlSize(.large)
+                        Button { model.act(a.id, a.arg, n: a.n) } label: { Label(a.t, systemImage: DailySymbols.safe(a.icon)).frame(maxWidth: .infinity) }
+                            .buttonStyle(DailyPrimaryButtonStyle())
                     } else {
-                        Button { model.act(a.id, a.arg, n: a.n) } label: { Label(a.t, systemImage: a.icon) }
-                            .buttonStyle(.glass).controlSize(.large)
+                        Button { model.act(a.id, a.arg, n: a.n) } label: { Label(a.t, systemImage: DailySymbols.safe(a.icon)).frame(maxWidth: .infinity) }
+                            .buttonStyle(.glass).controlSize(.regular)
                     }
                 }
                 if !v.link.isEmpty, let u = URL(string: v.link) {
@@ -91,7 +91,7 @@ struct NowCard: View {
                 Divider()
                 HStack {
                     Text("Далі").foregroundStyle(.secondary)
-                    Text(n.t).fontWeight(.medium).lineLimit(1)
+                    Text(n.t).fontWeight(.medium).lineLimit(2)
                     Spacer()
                     if v.nextDate > Date() { Text(v.nextDate, style: .relative).monospacedDigit().foregroundStyle(.secondary) }
                 }
@@ -178,7 +178,7 @@ struct TimelineRow: View {
                     StatusText(st: isCurrent ? "now" : b.st)
                 }
                 if !b.sub.isEmpty { Text(b.sub).font(.caption).foregroundStyle(.secondary).lineLimit(2) }
-                if b.e > b.s && !b.gap { Text(DailyFormat.hmMin(Int(b.s)) + "–" + DailyFormat.hmMin(Int(min(b.e, 1439)))).font(.caption2.monospacedDigit()).foregroundStyle(.tertiary) }
+                if b.e > b.s && !b.gap { Text("до " + DailyFormat.hmMin(Int(min(b.e, 1439)))).font(.caption2.monospacedDigit()).foregroundStyle(.tertiary) }
             }
             .padding(.bottom, last ? 6 : 14).padding(.top, 4)
         }

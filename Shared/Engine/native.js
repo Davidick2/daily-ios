@@ -13,8 +13,8 @@ var N = (function () {
   var CAT = function (c) { return E.CAT[c] || E.CAT.custom; };
   var SKIP = ['night', 'sleep', 'before'];
   var countable = function (b) { return !b.gap && !b.brk && SKIP.indexOf(b.id) < 0 && b.cat !== 'free'; };
-  var doneish = function (b) { return b.st === 'done' || (b.type === 'fixed' && b.st === 'past'); };
-  var missed = function (b) { return b.st === 'skipped' || b.st === 'overdue'; };
+  var doneish = function (b) { return b.st === 'done'; };
+  var missed = function (b) { return b.st === 'skipped'; };
   var ms = function (key, min) { return E.dateAt(key, min).getTime(); };
   var todayKey = function (t) { return E.keyOf(new Date(t)); };
   var nowFor = function (key, t) { var k = todayKey(t); return key === k ? E.minOf(new Date(t)) : key < k ? 1440 : -1; };
@@ -200,7 +200,7 @@ var N = (function () {
   function care() {
     var C = db.cfg.care, lists = {};
     ['wake', 'hygieneAM', 'faceAM', 'hair', 'hairWash', 'pack', 'hygienePM', 'facePM', 'presleep'].forEach(function (n) {
-      lists[n] = (C[n] || []).map(function (x) { if (x[0] !== '@') return { text: x, id: '' }; var p = C.products.find(function (q) { return q.id === x.slice(1); }); return p && !p.off ? { text: p.short || p.name, id: p.id } : null; }).filter(Boolean);
+      lists[n] = (C[n] || []).map(function (x) { if (x[0] !== '@') return { text: x, id: '' }; var p = C.products.find(function (q) { return q.id === x.slice(1); }); return p && !p.off && (!p.medication || p.confirmed === true) ? { text: p.short || p.name, id: p.id } : null; }).filter(Boolean);
     });
     return J({ products: C.products, lists: lists, notAdded: C.notAdded || [], source: C.source || '' });
   }
@@ -221,6 +221,27 @@ var N = (function () {
     var r = E.importJSON(DEF, db, text); if (r.err) return J({ ok: false, err: r.err });
     db = r.db; db.state.hist = db.state.hist || {}; return J({ ok: true, msg: r.msg });
   }
+  function importLegacy(text) {
+    try {
+      var old = JSON.parse(text), previous = old.state;
+      if (old.type !== 'daily.backup' || !previous || typeof previous !== 'object') throw new Error('Немає історії в копії');
+      var combined = E.merge(previous, db.state);
+      ['tasks', 'events'].forEach(function (name) {
+        var records = new Map();
+        (previous[name] || []).concat(db.state[name] || []).forEach(function (item) { if (item && item.id != null) records.set(item.id, item); });
+        combined[name] = Array.from(records.values());
+      });
+      combined.missing = Array.from(new Set((previous.missing || []).concat(db.state.missing || [])));
+      combined.undo = null;
+      var next = { cfg: db.cfg, state: combined };
+      validate(next); db = next;
+      db.state.hist = db.state.hist || {};
+      Object.keys(previous.days || {}).sort().forEach(function (key) {
+        if (!db.state.hist[key]) recordDay(key, Date.now());
+      });
+      return J({ ok: true, msg: 'Історію старого Daily додано' });
+    } catch (e) { return J({ ok: false, err: e.message }); }
+  }
   function reset() { db = E.open(DEF, null); db.state.hist = {}; return J({ ok: true }); }
   // Файл даних Daily (type: daily.defaults): перевірити, перш ніж Swift збереже його як нові початкові дані.
   function checkDefaults(text) {
@@ -231,9 +252,31 @@ var N = (function () {
     try { var n = E.open(JSON.parse(text), JSON.parse(saved)); validate(n); return J({ ok: true }); }
     catch (e) { return J({ ok: false, err: 'Імпорт несумісний зі збереженими змінами: ' + e.message }); }
   }
+  function prepareImport(text, saved, fromDemo, replacementPaths) {
+    try {
+      var c = JSON.parse(text), p = JSON.parse(saved), paths = JSON.parse(replacementPaths || '[]');
+      if (p.type !== 'daily.backup') throw new Error('Невідома копія');
+      p.cfg = p.cfg || {};
+      // Only presentation and notification preferences carry over from the sample profile.
+      // Preserve the saved state, including history, tasks, and events.
+      if (fromDemo) {
+        var preferences = {};
+        ['app', 'notify', 'design'].forEach(function (k) { if (p.cfg[k] !== undefined) preferences[k] = p.cfg[k]; });
+        p.cfg = preferences;
+      }
+      paths.forEach(function (path) {
+        if (typeof path !== 'string' || path.split('.').some(function (k) { return !k || k === '__proto__' || k === 'constructor' || k === 'prototype'; })) return;
+        var parts = path.split('.'), o = p.cfg;
+        for (var i = 0; i < parts.length - 1; i++) { o = o && o[parts[i]]; }
+        if (o && typeof o === 'object') delete o[parts[parts.length - 1]];
+      });
+      validate(E.open(c, p));
+      return J({ ok: true, packed: JSON.stringify(p) });
+    } catch (e) { return J({ ok: false, err: 'Імпорт несумісний зі збереженими змінами: ' + e.message }); }
+  }
 
   return { init: init, pack: pack, view: view, timeline: timeline, day: day, month: month, record: record, stats: stats, act: act, notifications: notifications,
     cfg: cfg, defaults: defaults, setCfg: setCfg, setPath: setPath, resetPath: resetPath, saveEvent: saveEvent, deleteEvent: deleteEvent, events: events,
     setDay: setDay, dayState: dayState, toggleItem: toggleItem, setOff: setOff, care: care, meals: meals, dishes: dishes, mealInfo: mealInfo, shop: shop, shopMark: shopMark, shopReset: shopReset,
-    college: college, unconfirmed: unconfirmed, importText: importText, reset: reset, checkDefaults: checkDefaults, checkImport: checkImport, alarm: function (key) { return J(E.alarmPlan(db, key)); } };
+    college: college, unconfirmed: unconfirmed, importText: importText, importLegacy: importLegacy, reset: reset, checkDefaults: checkDefaults, checkImport: checkImport, prepareImport: prepareImport, alarm: function (key) { return J(E.alarmPlan(db, key)); } };
 })();

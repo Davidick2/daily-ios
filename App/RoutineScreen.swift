@@ -1,4 +1,5 @@
 import SwiftUI
+import PhotosUI
 
 struct RoutineScreen: View {
     @EnvironmentObject var model: AppModel
@@ -16,24 +17,46 @@ struct RoutineScreen: View {
     var body: some View {
         NavigationStack {
             let _ = model.tick
-            List {
-                Section("Догляд і гігієна") {
-                    ForEach(care) { e in
-                        NavigationLink { CareRoutineView(entry: e) } label: { Label(e.title, systemImage: DailySymbols.safe(e.icon)) }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    SectionTitle(text: "Догляд і гігієна")
+                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
+                        NavigationLink { ProductsView() } label: { RoutineTile(title: "Мої засоби", icon: "drop.fill") }
+                        ForEach(care) { e in
+                            NavigationLink { CareRoutineView(entry: e) } label: { RoutineTile(title: e.title, icon: DailySymbols.safe(e.icon)) }
+                        }
                     }
-                    NavigationLink { ProductsView() } label: { Label("Мої засоби", systemImage: "drop") }
+                    SectionTitle(text: "План дня")
+                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
+                        NavigationLink { MealsView() } label: { RoutineTile(title: "Харчування", icon: "fork.knife") }
+                        NavigationLink { ShopView() } label: { RoutineTile(title: "Покупки", icon: "cart") }
+                        NavigationLink { CollegeView() } label: { RoutineTile(title: "Коледж", icon: "graduationcap") }
+                        NavigationLink { TransportView() } label: { RoutineTile(title: "Транспорт", icon: "bus") }
+                        NavigationLink { SessionsView(kind: "gym") } label: { RoutineTile(title: "Тренування", icon: "dumbbell") }
+                        NavigationLink { SessionsView(kind: "spanish") } label: { RoutineTile(title: "Іспанська", icon: "character.book.closed") }
+                    }
                 }
-                Section("День") {
-                    NavigationLink { MealsView() } label: { Label("Харчування", systemImage: "fork.knife") }
-                    NavigationLink { ShopView() } label: { Label("Покупки", systemImage: "cart") }
-                    NavigationLink { CollegeView() } label: { Label("Коледж", systemImage: "graduationcap") }
-                    NavigationLink { TransportView() } label: { Label("Транспорт", systemImage: "bus") }
-                    NavigationLink { SessionsView(kind: "gym") } label: { Label("Тренування", systemImage: "dumbbell") }
-                    NavigationLink { SessionsView(kind: "spanish") } label: { Label("Іспанська", systemImage: "character.book.closed") }
-                }
+                .padding(.horizontal, 16).padding(.bottom, 24)
+                .buttonStyle(.plain)
             }
+            .background(Color(.systemGroupedBackground))
             .navigationTitle("Розпорядок")
+            .navigationBarTitleDisplayMode(.inline)
         }
+    }
+}
+
+private struct RoutineTile: View {
+    let title: String
+    let icon: String
+    var body: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            Image(systemName: icon).font(.system(size: 21, weight: .semibold)).foregroundStyle(DailyPalette.accent)
+            Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(.primary).lineLimit(2)
+        }
+        .frame(maxWidth: .infinity, minHeight: 65, alignment: .leading)
+        .padding(14)
+        .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: 18))
     }
 }
 
@@ -118,8 +141,10 @@ struct ProductsView: View {
         let _ = model.tick
         let c = model.engine.care()
         List {
-            Section {
-                ForEach(c?.products ?? []) { p in
+            ForEach([("face", "Обличчя · ранок і вечір"), ("body", "Тіло"), ("hands", "Руки"), ("hair", "Волосся"), ("oral", "Зуби та язик"), ("shaving", "Гоління"), ("medication", "Лікарські засоби"), ("other", "Інші засоби")], id: \.0) { group in
+                let products = (c?.products ?? []).filter { ($0.category ?? "other") == group.0 }
+                if !products.isEmpty { Section(group.1) {
+                ForEach(products) { p in
                     NavigationLink { ProductDetail(p: p) } label: {
                         HStack(spacing: 12) {
                             if let ui = DailyPhotos.image(p.photo) {
@@ -136,7 +161,8 @@ struct ProductsView: View {
                         }
                     }
                 }
-            } footer: { Text(c?.source ?? "") }
+                } }
+            }
         }
         .navigationTitle("Мої засоби")
     }
@@ -145,6 +171,7 @@ struct ProductsView: View {
 struct ProductDetail: View {
     @EnvironmentObject var model: AppModel
     let p: VProduct
+    @State private var selectedPhoto: PhotosPickerItem?
     var body: some View {
         let _ = model.tick
         let cur = model.engine.care()?.products.first(where: { $0.id == p.id }) ?? p
@@ -153,15 +180,32 @@ struct ProductDetail: View {
                 Section { Image(uiImage: ui).resizable().scaledToFit().frame(maxHeight: 260).frame(maxWidth: .infinity) }
             }
             Section {
-                Text(cur.name).font(.headline)
-                if let w = cur.when, !w.isEmpty { LabeledContent("Коли", value: w) }
-                if let h = cur.how, !h.isEmpty { VStack(alignment: .leading, spacing: 4) { Text("Як і скільки").font(.caption).foregroundStyle(.secondary); Text(h) } }
-                if cur.confirmed == false { Label("Інструкцію не підтверджено офіційним джерелом", systemImage: "questionmark.circle").font(.footnote).foregroundStyle(.secondary) }
-                if let s = cur.source, !s.isEmpty { Text(s).font(.caption).foregroundStyle(.secondary) }
+                PhotosPicker(selection: $selectedPhoto, matching: .images) { Label(cur.photo == nil ? "Додати власне фото" : "Замінити фото", systemImage: "photo") }
             }
             Section {
-                Toggle("Використовую", isOn: Binding(get: { cur.off != true }, set: { on in setOff(!on) }))
+                Text(cur.name).font(.headline)
+                if let purpose = cur.purpose { Text(purpose).foregroundStyle(.secondary) }
+                if let w = cur.when, !w.isEmpty { LabeledContent("Коли", value: w) }
+                if let h = cur.how, !h.isEmpty { VStack(alignment: .leading, spacing: 4) { Text("Як і скільки").font(.caption).foregroundStyle(.secondary); Text(h) } }
+                if let warning = cur.caution, !warning.isEmpty { Label(warning, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(.secondary) }
+                if cur.confirmed == false { Label("Інструкцію не підтверджено офіційним джерелом", systemImage: "questionmark.circle").font(.footnote).foregroundStyle(.secondary) }
+                if let s = cur.source, let url = URL(string: s), url.scheme == "https" { Link("Інструкція виробника", destination: url) }
+                else if let s = cur.source, !s.isEmpty { Text(s).font(.caption).foregroundStyle(.secondary) }
+            }
+            Section {
+                if cur.medication == true { Text("Нагадування вимкнені до підтвердження схеми лікарем.").font(.footnote).foregroundStyle(.secondary) }
+                else { Toggle("Використовую", isOn: Binding(get: { cur.off != true }, set: { on in setOff(!on) })) }
             } footer: { Text("Вимкнений засіб зникає з чеклістів, але лишається в списку.") }
+        }
+        .task(id: selectedPhoto) {
+            guard let selectedPhoto, let data = try? await selectedPhoto.loadTransferable(type: Data.self),
+                  let image = UIImage(data: data), let jpeg = image.jpegData(compressionQuality: 0.85) else { return }
+            let name = cur.photo ?? "product-" + cur.id
+            guard DailyPhotos.save([name: jpeg.base64EncodedString()]) == 1,
+                  var products = model.engine.value("care.products") as? [[String: Any]],
+                  let index = products.firstIndex(where: { ($0["id"] as? String) == cur.id }) else { model.show("Не вдалося зберегти зображення"); return }
+            products[index]["photo"] = name
+            model.set("care.products", products)
         }
         .navigationTitle(cur.short ?? "Засіб").navigationBarTitleDisplayMode(.inline)
     }
@@ -239,8 +283,8 @@ struct MealsView: View {
                 Section {
                     ForEach(meal.rows, id: \.self) { Text($0).font(.subheadline) }
                     ForEach(meal.dishes, id: \.self) { id in
-                        if let d = dishes.first(where: { $0.id == id }), !d.steps.isEmpty {
-                            NavigationLink { DishView(d: d) } label: { Label("Як приготувати", systemImage: "frying.pan") }
+                        if let d = dishes.first(where: { $0.id == id }) {
+                            NavigationLink { DishView(d: d) } label: { Label(d.steps.isEmpty ? "Інгредієнти і відомості" : "Як приготувати", systemImage: "frying.pan") }
                         }
                     }
                     if meal.go { Label("Взяти з собою в коледж", systemImage: "bag").font(.footnote) }
@@ -271,7 +315,10 @@ struct DishListView: View {
     var body: some View {
         let ds = model.engine.dishes()
         List {
-            Section("Страви") { ForEach(ds.filter { $0.extra != true }) { d in NavigationLink(d.name) { DishView(d: d) } } }
+            let current = Set((0...6).flatMap { model.engine.meals(dow: $0)?.menu.flatMap(\.dishes) ?? [] })
+            Section("Поточне меню") { ForEach(ds.filter { current.contains($0.id) }) { d in NavigationLink(d.name) { DishView(d: d) } } }
+            let previous = ds.filter { !current.contains($0.id) && $0.extra != true }
+            if !previous.isEmpty { Section("Попередні рецепти") { ForEach(previous) { d in NavigationLink(d.name) { DishView(d: d) } } } }
             let ex = ds.filter { $0.extra == true }
             if !ex.isEmpty { Section("Додатково") { ForEach(ex) { d in NavigationLink(d.name) { DishView(d: d) } } } }
         }
@@ -288,6 +335,7 @@ struct DishView: View {
             }
             Section("Інгредієнти") { ForEach(d.ingText, id: \.self) { Text($0) } }
             Section("Приготування") {
+                if d.steps.isEmpty { Text("Покроковий рецепт у джерелі не зазначено.").foregroundStyle(.secondary) }
                 ForEach(Array(d.steps.enumerated()), id: \.offset) { i, s in StepRow(n: i + 1, text: s, sub: "", photo: nil) }
             }
             Section {
@@ -481,6 +529,8 @@ struct TransportView: View {
                 Text("Розклад збережено в застосунку" + (checked.isEmpty ? "" : ", перевірено " + checked) + ". Daily не отримує дані про затримки й не працює з мережею.")
                     .font(.footnote).foregroundStyle(.secondary)
                 NavigationLink("Час удома після коледжу") { HomeByEditor() }
+                Stepper("Бажаний запас до уроку: \(model.engine.int("transport.spareCollege")) хв", value: Binding(get: { model.engine.int("transport.spareCollege") }, set: { model.set("transport.spareCollege", $0) }), in: 1...30)
+                Toggle("Завжди обирати рейс із запасом", isOn: Binding(get: { model.engine.bool("transport.preferBuffer") }, set: { model.set("transport.preferBuffer", $0) }))
             }
         }
         .navigationTitle("Транспорт")

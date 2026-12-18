@@ -21,6 +21,7 @@ struct DailyProvider: TimelineProvider {
         guard DailyShared.isShared else { completion(placeholder(in: context)); return }
         let e = Engine.shared
         e.refreshIfNeeded()
+        guard e.hasPersonalData else { completion(placeholder(in: context)); return }
         completion(DailyEntry(date: Date(), v: e.view(), next: settingNext(e), button: e.bool("app.widgetButton")))
     }
 
@@ -31,6 +32,10 @@ struct DailyProvider: TimelineProvider {
         }
         let e = Engine.shared
         e.refreshIfNeeded()
+        guard e.hasPersonalData else {
+            completion(Timeline(entries: [placeholder(in: context)], policy: .after(Date().addingTimeInterval(3600))))
+            return
+        }
         let now = Date(), n = settingNext(e), btn = e.bool("app.widgetButton")
         var views = e.timeline(from: now, count: 40)
         if views.isEmpty, let v = e.view(now) { views = [v] }
@@ -244,7 +249,7 @@ struct DailyWidgetView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Image(systemName: "sun.max").font(.title3)
                     Text("Daily").font(.headline)
-                    Text(DailyShared.isShared ? "Відкрий застосунок, щоб завантажити розклад" : "App Group недоступна. Перевір підпис Daily.").font(.caption).foregroundStyle(.secondary)
+                    Text(DailyShared.isShared ? "Імпортуй свої дані в Daily" : "Спільне сховище недоступне. Перевір підпис Daily.").font(.caption).foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .widgetURL(URL(string: "daily://today"))

@@ -35,11 +35,14 @@ struct BlockActionIntent: AppIntent {
         guard DailyShared.isShared else { return .result() }
         let e = Engine.shared
         e.refreshIfNeeded()
+        guard e.hasPersonalData else { return .result() }
         guard expectedDay.isEmpty || expectedDay == DailyFormat.key(Date()) else {
             WidgetCenter.shared.reloadAllTimelines()
             return .result()
         }
-        e.applyAction(ActionSpec(id: action, arg: arg, n: minutes), at: Date())
+        if e.applyAction(ActionSpec(id: action, arg: arg, n: minutes), at: Date()) != nil {
+            await NotificationScheduler.shared.sync()
+        }
         return .result()
     }
 }
@@ -52,6 +55,7 @@ struct CurrentActivityIntent: AppIntent {
 
     func perform() async throws -> some IntentResult & ProvidesDialog {
         Engine.shared.refreshIfNeeded()
+        guard Engine.shared.hasPersonalData else { return .result(dialog: "Спочатку імпортуй свої дані в Daily") }
         guard let v = Engine.shared.view() else { return .result(dialog: "Розклад недоступний") }
         var text = v.title + (v.time.isEmpty ? "" : ", " + v.time)
         if let n = v.next { text += ". Далі: " + n.t + (n.at.isEmpty ? "" : " о " + n.at) }
@@ -68,8 +72,10 @@ struct CompleteCurrentIntent: AppIntent {
     func perform() async throws -> some IntentResult & ProvidesDialog {
         let e = Engine.shared
         e.refreshIfNeeded()
+        guard e.hasPersonalData else { return .result(dialog: "Спочатку імпортуй свої дані в Daily") }
         guard let v = e.view(), let a = v.mainAction else { return .result(dialog: "Зараз нічого відмічати") }
         guard let msg = e.applyAction(ActionSpec(id: a.id, arg: a.arg, n: a.n)) else { return .result(dialog: "Не вдалося зберегти дію") }
+        await NotificationScheduler.shared.sync()
         let reply = msg.isEmpty ? "Готово" : msg
         return .result(dialog: "\(reply)")
     }
