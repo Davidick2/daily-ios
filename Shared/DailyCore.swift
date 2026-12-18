@@ -71,14 +71,13 @@ final class DataStore {
             let path = dir.appendingPathComponent("db.lock").path
             let fd = path.withCString { Darwin.open($0, O_CREAT | O_RDWR, mode_t(S_IRUSR | S_IWUSR)) }
             guard fd >= 0 else { return nil }
-            guard Darwin.flock(fd, LOCK_EX) == 0 else { Darwin.close(fd); return nil }
+            guard Darwin.lockf(fd, F_LOCK, 0) == 0 else { Darwin.close(fd); return nil }
             lockDescriptor = fd
         }
         lockDepth += 1
         defer {
             lockDepth -= 1
             if lockDepth == 0 {
-                Darwin.flock(lockDescriptor, LOCK_UN)
                 Darwin.close(lockDescriptor)
                 lockDescriptor = -1
             }
@@ -530,3 +529,4 @@ final class Engine {
     func resetAll() { call("reset") }
     func record() { call("record", [DailyFormat.ms(Date())]) }
 }
+
