@@ -1,7 +1,15 @@
 import SwiftUI
+import UIKit
 
 enum DailyPalette {
-    static let accent = Color(red: 0.13, green: 0.48, blue: 0.43)
+    static let accent = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(red: 0.48, green: 0.83, blue: 0.75, alpha: 1)
+            : UIColor(red: 0.08, green: 0.38, blue: 0.33, alpha: 1)
+    })
+    static let onAccent = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark ? .black : .white
+    })
 }
 
 struct DailyPrimaryButtonStyle: ButtonStyle {
@@ -71,7 +79,7 @@ struct ProgressRing: View {
         ZStack {
             Circle().stroke(Color.primary.opacity(0.12), lineWidth: line)
             Circle().trim(from: 0, to: max(0.001, min(1, value)))
-                .stroke(Color.primary, style: StrokeStyle(lineWidth: line, lineCap: .round))
+                .stroke(DailyPalette.accent, style: StrokeStyle(lineWidth: line, lineCap: .round))
                 .rotationEffect(.degrees(-90))
         }
         .animation(.smooth, value: value)

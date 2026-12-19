@@ -30,7 +30,7 @@ struct CalendarScreen: View {
             }
             .background(Color(.systemGroupedBackground))
             .navigationTitle(mode == .day ? DailyFormat.title(DailyFormat.date(selected)) : DailyFormat.monthYear(anchor))
-            .navigationBarTitleDisplayMode(.inline)
+            .navigationBarTitleDisplayMode(.large)
             .toolbar {
                 ToolbarItemGroup(placement: .topBarLeading) {
                     Button { shift(-1) } label: { Image(systemName: "chevron.left") }
@@ -99,7 +99,7 @@ struct MonthGrid: View {
                         Button { withAnimation(.snappy) { selected = d.key } } label: {
                             VStack(spacing: 3) {
                                 Text("\(day)").font(.callout.weight(isToday || sel ? .bold : .regular).monospacedDigit())
-                                    .foregroundStyle(sel ? Color.white : off ? .secondary : .primary)
+                                    .foregroundStyle(sel ? DailyPalette.onAccent : off ? .secondary : .primary)
                                     .frame(width: 32, height: 32)
                                     .background(Circle().fill(sel ? DailyPalette.accent : .clear))
                                     .overlay(Circle().stroke(DailyPalette.accent, lineWidth: isToday && !sel ? 1.5 : 0))

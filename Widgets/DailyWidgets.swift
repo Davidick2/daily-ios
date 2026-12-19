@@ -58,7 +58,7 @@ struct WRing: View {
         ZStack {
             Circle().stroke(Color.primary.opacity(0.18), lineWidth: line)
             Circle().trim(from: 0, to: max(0.001, CGFloat(pct) / 100)).stroke(Color.primary, style: StrokeStyle(lineWidth: line, lineCap: .round)).rotationEffect(.degrees(-90))
-            Text("\(pct)").font(.system(size: 10, weight: .bold).monospacedDigit())
+            Text("\(pct)%").font(.system(size: 9, weight: .bold).monospacedDigit()).minimumScaleFactor(0.7)
         }
         .widgetAccentable()
         .accessibilityLabel("Виконано \(pct)%")
@@ -78,21 +78,27 @@ struct Countdown: View {
 }
 
 struct DoneButton: View {
+    @Environment(\.widgetRenderingMode) private var renderingMode
     let v: VView
-    var compact = false
     var body: some View {
         if let a = v.mainAction {
             Button(intent: BlockActionIntent(action: a.id, arg: a.arg, minutes: a.n, expectedDay: v.key)) {
-                Label(compact ? "" : a.t, systemImage: a.icon.isEmpty ? "checkmark" : a.icon)
-                    .font(.caption.weight(.semibold))
+                Label(a.t, systemImage: a.icon.isEmpty ? "checkmark" : a.icon)
+                    .font(.system(size: 12, weight: .semibold))
                     .labelStyle(.titleAndIcon)
                     .lineLimit(1)
-                    .frame(maxWidth: .infinity, minHeight: 30)
+                    .minimumScaleFactor(0.72)
+                    .padding(.horizontal, 7)
+                    .frame(maxWidth: .infinity, minHeight: 32)
+                    .foregroundStyle(.primary)
+                    .background {
+                        if renderingMode == .fullColor { Capsule().fill(Color.primary.opacity(0.08)) }
+                    }
+                    .overlay { Capsule().strokeBorder(Color.primary.opacity(0.42), lineWidth: 1) }
+                    .contentShape(Capsule())
             }
             .buttonStyle(.plain)
-            .foregroundStyle(Color(.systemBackground))
-            .background(Capsule().fill(Color.primary))
-            .widgetAccentable()
+            .accessibilityLabel(a.t)
         }
     }
 }
@@ -143,11 +149,11 @@ struct MediumView: View {
                 }
                 .foregroundStyle(.secondary)
                 Text(v.title).font(.system(size: 17, weight: .bold)).lineLimit(2).minimumScaleFactor(0.85).padding(.top, 3).widgetAccentable()
-                HStack(spacing: 6) {
+                VStack(alignment: .leading, spacing: 2) {
                     if !v.time.isEmpty { Text(v.time).monospacedDigit() }
                     Countdown(v: v)
                 }
-                .font(.system(size: 12, weight: .medium).monospacedDigit()).foregroundStyle(.secondary).lineLimit(1).padding(.top, 2)
+                .font(.system(size: 11, weight: .medium).monospacedDigit()).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8).padding(.top, 3)
                 Spacer(minLength: 6)
                 if button, v.mainAction != nil { DoneButton(v: v) }
             }
@@ -166,7 +172,7 @@ struct MediumView: View {
                         Link(destination: URL(string: "daily://block/" + b.id)!) {
                             HStack(alignment: .firstTextBaseline, spacing: 6) {
                                 Text(timeRange(b)).font(.system(size: 12, weight: .semibold).monospacedDigit())
-                                Text(b.title).font(.system(size: 12)).lineLimit(1)
+                                Text(b.title).font(.system(size: 12)).lineLimit(2).minimumScaleFactor(0.85)
                             }
                         }
                     }

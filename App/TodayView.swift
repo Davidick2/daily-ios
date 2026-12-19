@@ -12,7 +12,7 @@ struct TodayView: View {
                 let v = model.engine.view(ctx.date)
                 let d = model.engine.day(key, now: ctx.date)
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 16) {
+                    VStack(alignment: .leading, spacing: 14) {
                         if let v { NowCard(v: v, open: { sheet = d?.blocks.first(where: { $0.id == v.id }) }) }
                         if let d {
                             DayProgressCard(p: d.progress, mode: d.info.label + (d.info.offName.isEmpty ? "" : " · " + d.info.offName))
@@ -21,7 +21,12 @@ struct TodayView: View {
                                     .padding(12).frame(maxWidth: .infinity, alignment: .leading)
                                     .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                             }
-                            SectionTitle(text: "Розклад дня")
+                            HStack(alignment: .firstTextBaseline) {
+                                SectionTitle(text: "Розклад дня")
+                                Spacer()
+                                Text("\(d.progress.total) справ")
+                                    .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                            }
                             DayTimeline(day: d, now: ctx.date, currentId: v?.id, onOpen: { sheet = $0 })
                         }
                     }
@@ -53,13 +58,14 @@ struct NowCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
-                Image(systemName: v.symbol).font(.subheadline.weight(.semibold))
-                Text(v.label.uppercased()).font(.caption.weight(.semibold)).tracking(0.6)
+                Label(v.label.uppercased(), systemImage: v.symbol)
+                    .font(.caption.weight(.semibold)).tracking(0.4)
+                    .foregroundStyle(DailyPalette.accent)
                 Spacer()
                 if !v.time.isEmpty { Text(v.time).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary) }
             }
             .foregroundStyle(.secondary)
-            Text(v.title).font(.title2.weight(.bold)).fixedSize(horizontal: false, vertical: true)
+            Text(v.title).font(.title.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
             if !v.sub.isEmpty { Text(v.sub).font(.subheadline).foregroundStyle(.secondary) }
             if !v.items.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
@@ -70,7 +76,7 @@ struct NowCard: View {
             }
             if v.curEnd > Date() && v.curEnd.timeIntervalSince(v.curStart) > 60 {
                 ProgressView(timerInterval: v.curStart...v.curEnd, countsDown: false) { EmptyView() } currentValueLabel: { EmptyView() }
-                    .tint(.primary)
+                    .tint(DailyPalette.accent)
             }
             if !v.note.isEmpty && v.note != "За плановим розкладом" { Text(v.note).font(.footnote).foregroundStyle(.secondary) }
             VStack(spacing: 8) {
@@ -101,6 +107,7 @@ struct NowCard: View {
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .overlay { RoundedRectangle(cornerRadius: 26).strokeBorder(DailyPalette.accent.opacity(0.24), lineWidth: 1) }
         .contentShape(Rectangle())
         .onTapGesture(perform: open)
     }
@@ -142,7 +149,7 @@ struct DayTimeline: View {
     let onOpen: (VBlock) -> Void
 
     var body: some View {
-        let items = day.visible.filter { !($0.gap && $0.cat == "free" && $0.e - $0.s < 20) }
+        let items = day.blocks
         VStack(spacing: 0) {
             ForEach(Array(items.enumerated()), id: \.element.id) { i, b in
                 TimelineRow(b: b, isCurrent: b.id == currentId, last: i == items.count - 1)
@@ -163,27 +170,32 @@ struct TimelineRow: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            Text(DailyFormat.hmMin(Int(b.s))).font(.footnote.monospacedDigit()).foregroundStyle(isCurrent ? .primary : .secondary)
-                .frame(width: 44, alignment: .trailing).padding(.top, 6)
+            VStack(alignment: .trailing, spacing: 3) {
+                Text(DailyFormat.hmMin(Int(b.s)))
+                    .font(.footnote.weight(isCurrent ? .semibold : .regular).monospacedDigit())
+                    .foregroundStyle(isCurrent ? DailyPalette.accent : .primary)
+                if b.e > b.s {
+                    Text(DailyFormat.hmMin(Int(b.e)))
+                        .font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+                }
+            }
+            .frame(width: 43, alignment: .trailing).padding(.top, 6)
             VStack(spacing: 0) {
                 BlockGlyph(symbol: b.symbol, state: isCurrent ? "now" : b.st, size: 28)
                 if !last { Rectangle().fill(Color.primary.opacity(0.12)).frame(width: 1.5).frame(maxHeight: .infinity) }
             }
             VStack(alignment: .leading, spacing: 3) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text(b.title).font(.body.weight(isCurrent ? .semibold : .regular))
-                        .strikethrough(b.st == "skipped", color: .secondary)
-                        .foregroundStyle(b.isDone && !isCurrent ? .secondary : .primary)
-                    Spacer(minLength: 6)
-                    StatusText(st: isCurrent ? "now" : b.st)
-                }
+                Text(b.title).font(.body.weight(isCurrent ? .semibold : .regular))
+                    .strikethrough(b.st == "skipped", color: .secondary)
+                    .foregroundStyle(b.isDone && !isCurrent ? .secondary : .primary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 if !b.sub.isEmpty { Text(b.sub).font(.caption).foregroundStyle(.secondary).lineLimit(2) }
-                if b.e > b.s && !b.gap { Text("до " + DailyFormat.hmMin(Int(min(b.e, 1439)))).font(.caption2.monospacedDigit()).foregroundStyle(.tertiary) }
+                if !b.gap { StatusText(st: isCurrent ? "now" : b.st) }
             }
             .padding(.bottom, last ? 6 : 14).padding(.top, 4)
         }
         .padding(.horizontal, 12)
-        .background(isCurrent ? Color.primary.opacity(0.06) : .clear)
+        .background(isCurrent ? DailyPalette.accent.opacity(0.09) : .clear)
     }
 }
 

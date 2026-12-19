@@ -41,7 +41,7 @@ struct RoutineScreen: View {
             }
             .background(Color(.systemGroupedBackground))
             .navigationTitle("Розпорядок")
-            .navigationBarTitleDisplayMode(.inline)
+            .navigationBarTitleDisplayMode(.large)
         }
     }
 }
@@ -51,12 +51,15 @@ private struct RoutineTile: View {
     let icon: String
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
-            Image(systemName: icon).font(.system(size: 21, weight: .semibold)).foregroundStyle(DailyPalette.accent)
+            Image(systemName: icon).font(.system(size: 19, weight: .semibold)).foregroundStyle(DailyPalette.accent)
+                .frame(width: 38, height: 38)
+                .background(DailyPalette.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
             Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(.primary).lineLimit(2)
         }
         .frame(maxWidth: .infinity, minHeight: 65, alignment: .leading)
         .padding(14)
         .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: 18))
+        .overlay { RoundedRectangle(cornerRadius: 18).strokeBorder(Color.primary.opacity(0.07), lineWidth: 1) }
     }
 }
 
@@ -273,13 +276,32 @@ struct MealsView: View {
     @State private var dow = DailyFormat.calendar.component(.weekday, from: Date()) - 1
 
     var body: some View {
+        let _ = model.tick
         let m = model.engine.meals(dow: dow)
         let dishes = model.engine.dishes()
+        let today = model.todayKey
+        let current = DailyFormat.calendar.component(.weekday, from: DailyFormat.date(today)) - 1
+        let date = DailyFormat.calendar.date(byAdding: .day, value: (dow - current + 7) % 7, to: DailyFormat.date(today)) ?? Date()
+        let scheduled = model.engine.day(DailyFormat.key(date))?.blocks ?? []
         List {
             Section {
                 Picker("День", selection: $dow) { ForEach([1, 2, 3, 4, 5, 6, 0], id: \.self) { Text(weekdayNames[$0]).tag($0) } }
+                if let t = m?.total, t.count >= 4 {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("\(Int(t[0])) ккал").font(.title2.weight(.semibold).monospacedDigit())
+                        HStack {
+                            Text("Білки \(fmt(t[1])) г"); Spacer()
+                            Text("Жири \(fmt(t[2])) г"); Spacer()
+                            Text("Вуглеводи \(fmt(t[3])) г")
+                        }
+                        .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                    }
+                    .padding(.vertical, 6)
+                    .accessibilityLabel("Планові калорії та макронутрієнти за день")
+                }
             }
             ForEach(m?.menu ?? []) { meal in
+                let actual = scheduled.first { $0.id == "meal-" + meal.id }
                 Section {
                     ForEach(meal.rows, id: \.self) { Text($0).font(.subheadline) }
                     ForEach(meal.dishes, id: \.self) { id in
@@ -289,15 +311,20 @@ struct MealsView: View {
                     }
                     if meal.go { Label("Взяти з собою в коледж", systemImage: "bag").font(.footnote) }
                 } header: {
-                    HStack { Text(meal.t).monospacedDigit(); Text(meal.title).textCase(nil) }
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(actual.map { DailyFormat.hmMin(Int($0.s)) } ?? meal.t).monospacedDigit().foregroundStyle(DailyPalette.accent)
+                        Text(meal.title).textCase(nil)
+                    }
                 } footer: {
-                    if let k = meal.kcal, let b = meal.bzv, b.count == 3 {
-                        Text("\(Int(k)) ккал · Б \(fmt(b[0])) Ж \(fmt(b[1])) В \(fmt(b[2]))")
+                    VStack(alignment: .leading, spacing: 3) {
+                        if let k = meal.kcal, let b = meal.bzv, b.count == 3 {
+                            Text("\(Int(k)) ккал · Б \(fmt(b[0])) Ж \(fmt(b[1])) В \(fmt(b[2]))")
+                        }
+                        if !meal.pdfT.isEmpty, (actual.map { DailyFormat.hmMin(Int($0.s)) } ?? meal.t) != meal.pdfT {
+                            Text("У меню \(meal.pdfT) · скориговано за розкладом")
+                        }
                     }
                 }
-            }
-            if let t = m?.total, t.count >= 4 {
-                Section("Разом за день") { Text("\(Int(t[0])) ккал · Б \(fmt(t[1])) Ж \(fmt(t[2])) В \(fmt(t[3]))").monospacedDigit() }
             }
             if let n = m?.note, !n.isEmpty { Section { Text(n).font(.footnote).foregroundStyle(.secondary) } }
             Section("Meal prep і довідка") {

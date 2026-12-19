@@ -46,8 +46,12 @@ struct DailyApp: App {
                 .onOpenURL { model.open(url: $0) }
                 .task {
                     #if targetEnvironment(simulator)
-                    if !ProcessInfo.processInfo.arguments.contains("--daily-visual-test") {
+                    let arguments = ProcessInfo.processInfo.arguments
+                    if !arguments.contains("--daily-visual-test") {
                         _ = await NotificationScheduler.shared.requestAuthorization()
+                    } else if let index = arguments.firstIndex(of: "--daily-tab"),
+                              arguments.indices.contains(index + 1), let tab = AppTab(rawValue: arguments[index + 1]) {
+                        model.tab = tab
                     }
                     #else
                     _ = await NotificationScheduler.shared.requestAuthorization()

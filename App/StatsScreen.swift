@@ -74,7 +74,7 @@ struct StatsScreen: View {
             }
             .background(Color(.systemGroupedBackground))
             .navigationTitle("Статистика")
-            .navigationBarTitleDisplayMode(.inline)
+            .navigationBarTitleDisplayMode(.large)
         }
     }
 }

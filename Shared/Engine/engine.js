@@ -30,7 +30,7 @@ function DailyEngine() {
   const minOf = d => { const p = civil(d); return p.hour * 60 + p.minute; };
   const addDays = (key, n) => { const p = key.split('-'); return new Date(Date.UTC(+p[0], +p[1] - 1, +p[2] + n, 12)).toISOString().slice(0, 10); };
   const dowOf = key => new Date(key + 'T12:00:00Z').getUTCDay();
-  const fmt1 = x => String(Math.round(x)).replace('.', ',');
+  const fmt1 = x => String(Math.round(x * 10) / 10).replace('.', ',');
   const dur = n => { n = Math.max(0, Math.round(n)); return n < 60 ? n + ' хв' : Math.floor(n / 60) + ' год' + (n % 60 ? ' ' + n % 60 + ' хв' : ''); };
   const clone = o => JSON.parse(JSON.stringify(o));
   const isObj = o => o && typeof o === 'object' && !Array.isArray(o);
@@ -318,6 +318,26 @@ function DailyEngine() {
         else { home = E + 90; add('ret', 'transport', 'Дорога додому', E, home, 'fixed', { sub: 'Рейсів ⟨metro⟩ за розкладом немає', items: ['Перевір маршрут у Google Maps'] }); }
       }
       const r = S.ret; if (r && r.st === 'done') home = r.at;
+      if (br && !out.some(b => b.id === 'meal-' + br.id)) {
+        const windows = out.filter(b => b.id === 'before' || b.brk).map(b => [b.s, b.e]);
+        const occupied = out.filter(b => b.cat === 'meal');
+        let slot = null;
+        for (const [start, end] of windows) {
+          let s = Math.max(start, m(br.t));
+          for (const b of occupied.sort((a, b) => a.s - b.s)) {
+            if (s < b.e && s + 10 > b.s) s = b.e;
+          }
+          if (end - s >= 10) { slot = [s, Math.min(end, s + 15)]; break; }
+        }
+        if (slot) {
+          meal(br, slot[0], slot[1], { over: true, atCollege: true });
+          warn.push('Сніданок перенесено на ' + hm(slot[0]) + ': зранку мало часу до виходу. Візьми його із собою.');
+        } else {
+          const s = Math.max(home == null ? L.e : home, m(br.t));
+          meal(br, s, s + 15);
+          warn.push('Не вистачає часу для сніданку до уроків. Заплановано на ' + hm(s) + '; за можливості поїж раніше.');
+        }
+      }
     }
     // Іспанська
     const sp = session(db, key, 'spanish'), gy = session(db, key, 'gym');
@@ -441,6 +461,7 @@ function DailyEngine() {
     const man = live.filter(b => b.type === 'manual' && b.s <= now && now < b.until).sort((a, b) => b.s - a.s)[0];
     const inn = live.filter(b => b.s <= now && now < b.e).sort((a, b) => (b.over ? 1 : 0) - (a.over ? 1 : 0) || (a.gap ? 1 : 0) - (b.gap ? 1 : 0) || (b.steps ? 1 : 0) - (a.steps ? 1 : 0) || b.s - a.s);
     let cur = inn[0] || null;
+    if (cur && cur.meal && cur.meal.go) cur = inn.find(b => b.way === 'ret' || b.way === 'out') || cur;
     if (man && !(cur && cur.over && man.id !== 'gym') && !(cur && cur.type === 'fixed' && !cur.gap) && (man.id === 'gym' || now < man.e || !cur || cur.gap)) cur = man;
     if (!cur) cur = { id: 'free', cat: 'free', title: 'Вільний час', s: now, e: 1440, type: 'flex', items: [], sub: '', gap: true, st: 'now' };
     const after = live.filter(b => b !== cur && !b.gap && b.s > now && !(cur.type === 'fixed' && !cur.over && cur.id !== 'college' && b.s < cur.e && !b.over)).sort((a, b) => a.s - b.s);
