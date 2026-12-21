@@ -3,6 +3,7 @@ import SwiftUI
 struct TodayView: View {
     @EnvironmentObject var model: AppModel
     @State private var sheet: VBlock?
+    @State private var editing: IdString?
 
     var body: some View {
         NavigationStack {
@@ -14,8 +15,10 @@ struct TodayView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
                         if let v { NowCard(v: v, open: { sheet = d?.blocks.first(where: { $0.id == v.id }) }) }
+                        ForEach(model.engine.asks().prefix(3), id: \.self) { AskCard(a: $0) }
                         if let d {
                             DayProgressCard(p: d.progress, mode: d.info.label + (d.info.offName.isEmpty ? "" : " · " + d.info.offName))
+                            if let w = model.engine.work(), w.active || w.over { WorkSummaryCard(w: w) }
                             ForEach(d.warn, id: \.self) { w in
                                 Label(w, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(.secondary)
                                     .padding(12).frame(maxWidth: .infinity, alignment: .leading)
@@ -37,9 +40,10 @@ struct TodayView: View {
                 .navigationBarTitleDisplayMode(.inline)
             }
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) { DayModeMenu() }
+                ToolbarItem(placement: .topBarTrailing) { DayModeMenu(edit: { editing = IdString(id: model.todayKey) }) }
             }
             .sheet(item: $sheet) { b in BlockSheet(block: b, key: model.todayKey).presentationDetents([.medium, .large]) }
+            .sheet(item: $editing) { DayEditor(key: $0.id) }
             .onChange(of: model.openBlock) { _, id in
                 guard let id else { return }
                 sheet = model.engine.day(model.todayKey)?.blocks.first(where: { $0.id == id })
@@ -73,6 +77,10 @@ struct NowCard: View {
                         HStack(alignment: .firstTextBaseline, spacing: 8) { Circle().frame(width: 4, height: 4); Text(s).font(.subheadline) }
                     }
                 }
+            }
+            if let end = v.countdown, end > Date() {
+                HStack(spacing: 5) { Text(v.cd.prefix(1).uppercased() + v.cd.dropFirst()); Text(end, style: .relative).monospacedDigit() }
+                    .font(.subheadline.weight(.semibold))
             }
             if v.curEnd > Date() && v.curEnd.timeIntervalSince(v.curStart) > 60 {
                 ProgressView(timerInterval: v.curStart...v.curEnd, countsDown: false) { EmptyView() } currentValueLabel: { EmptyView() }
@@ -222,23 +230,30 @@ struct BlockMenu: View {
 /// Режим дня: тимчасові зміни лише на сьогодні.
 struct DayModeMenu: View {
     @EnvironmentObject var model: AppModel
+    let edit: () -> Void
     struct ModeFlag: Hashable { let id: String; let title: String; let icon: String }
-    let flags: [ModeFlag] = [ModeFlag(id: "noCollege", title: "Не йду в коледж", icon: "graduationcap"), ModeFlag(id: "noGym", title: "Без тренування", icon: "dumbbell"),
+    let flags: [ModeFlag] = [ModeFlag(id: "noCollege", title: "Не йду в коледж", icon: "graduationcap"), ModeFlag(id: "noWork", title: "Без практики", icon: "briefcase"), ModeFlag(id: "noGym", title: "Без тренування", icon: "dumbbell"),
                              ModeFlag(id: "noSpanish", title: "Іспанська скасована", icon: "character.book.closed"), ModeFlag(id: "sick", title: "Хворію", icon: "bandage"),
                              ModeFlag(id: "car", title: "Їду автомобілем", icon: "car"), ModeFlag(id: "holiday", title: "Вихідний", icon: "sun.max")]
     var body: some View {
-        let on = Set(model.engine.day(model.todayKey)?.info.flags ?? [])
+        let info = model.engine.day(model.todayKey)?.info, on = Set(info?.flags ?? []), college = info?.college ?? false
         Menu {
+            Button("Змінити цей день", systemImage: "calendar.badge.clock", action: edit)
             Section("Лише сьогодні") {
-                ForEach(flags, id: \.self) { f in
+                ForEach(flags.filter { visible($0.id, info, on) }, id: \.self) { f in
                     Toggle(isOn: Binding(get: { on.contains(f.id) }, set: { _ in model.act("flag", f.id) })) { Label(f.title, systemImage: f.icon) }
                 }
             }
             Button("Запізнююся", systemImage: "alarm") { model.act("late", "") }
-            Button("Пропустив автобус", systemImage: "bus") { model.act("missed", "") }
+            if college { Button("Пропустив автобус", systemImage: "bus") { model.act("missed", "") } }
             Button("Повернути звичайний день", systemImage: "arrow.counterclockwise", role: .destructive) { model.act("clear", "") }
         } label: {
             Image(systemName: on.isEmpty ? "slider.horizontal.3" : "slider.horizontal.below.square.filled.and.square")
         }
+    }
+    /// Перемикачі коледжу не показуються в дні практики й канікул, і навпаки.
+    private func visible(_ id: String, _ info: VDayInfo?, _ on: Set<String>) -> Bool {
+        if on.contains(id) { return true }
+        switch id { case "noCollege", "car": return info?.college ?? false; case "noWork": return info?.work ?? false; default: return true }
     }
 }

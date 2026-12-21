@@ -26,6 +26,8 @@ struct SettingsScreen: View {
                     NavigationLink { WakeSleepEditor() } label: { Label("Підйом і сон", systemImage: "alarm") }
                     NavigationLink { SessionsView(kind: "spanish") } label: { Label("Іспанська", systemImage: "character.book.closed") }
                     NavigationLink { SessionsView(kind: "gym") } label: { Label("Тренування", systemImage: "dumbbell") }
+                    if model.engine.work() != nil { NavigationLink { WorkView() } label: { Label("Практика", systemImage: "briefcase") } }
+                    NavigationLink { ChoresEditor() } label: { Label("Закупи й заготовки", systemImage: "cart") }
                     NavigationLink { HomeByEditor() } label: { Label("Вдома після коледжу", systemImage: "house") }
                     NavigationLink { CollegeView() } label: { Label("Розклад коледжу", systemImage: "graduationcap") }
                     NavigationLink { VacationList() } label: { Label("Канікули та свята", systemImage: "sun.max") }
@@ -210,7 +212,7 @@ struct WidgetSettings: View {
             Section {
                 Stepper("Наступних справ у середньому віджеті: \(model.engine.int("app.widgetNext"))", value: Binding(get: { model.engine.int("app.widgetNext") }, set: { model.set("app.widgetNext", $0) }), in: 2...3)
                 Toggle("Кнопка «Виконано» у віджеті", isOn: Binding(get: { model.engine.bool("app.widgetButton") }, set: { model.set("app.widgetButton", $0) }))
-                Toggle("Live Activity: дорога, коледж, тренування", isOn: Binding(get: { model.engine.bool("app.liveActivities") }, set: { model.set("app.liveActivities", $0); LiveActivityManager.shared.update() }))
+                Toggle("Live Activity: дорога, практика, коледж, тренування", isOn: Binding(get: { model.engine.bool("app.liveActivities") }, set: { model.set("app.liveActivities", $0); LiveActivityManager.shared.update() }))
             }
             Section("Як додати віджет") {
                 Text("1. Затисни порожнє місце на початковому екрані › «Редагувати» › «Додати віджет».\n2. Знайди Daily і вибери розмір. Середній — 4×2.\n3. Щоб замінити Batteries, видали його: затисни › «Вилучити віджет».\n4. Для екрана блокування: затисни екран блокування › «Налаштувати» › віджети.")

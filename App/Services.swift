@@ -5,7 +5,7 @@ import ActivityKit
 
 final class LiveActivityManager {
     static let shared = LiveActivityManager()
-    private let kinds: Set<String> = ["transport", "car", "college", "gym", "spanish", "mealprep"]
+    private let kinds: Set<String> = ["transport", "car", "college", "gym", "spanish", "mealprep", "work", "walk"]
 
     func update() {
         guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }

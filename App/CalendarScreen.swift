@@ -69,6 +69,7 @@ struct DayMarks {
     var symbols: [String] {
         var s: [String] = []
         if !d.college.isEmpty { s.append("graduationcap") }
+        if !d.work.isEmpty { s.append("briefcase") }
         if !d.spanish.isEmpty { s.append("character.book.closed") }
         if !d.gym.isEmpty { s.append("dumbbell") }
         if !d.events.isEmpty { s.append("exclamationmark") }
@@ -159,6 +160,8 @@ struct WeekStrip: View {
         var summary = ["Підйом " + DailyFormat.hm(d.wakeMs)]
         let lessons = d.visible.filter { $0.cat == "college" && !$0.brk && $0.lesson >= 0 }
         if let first = lessons.first, let last = lessons.last { summary.append("Коледж " + DailyFormat.hmMin(Int(first.s)) + "–" + DailyFormat.hmMin(Int(last.e))) }
+        if let w = d.visible.first(where: { $0.id == "work" }) { summary.append(w.title + " " + DailyFormat.hmMin(Int(w.s)) + "–" + DailyFormat.hmMin(Int(w.e))) }
+        if !d.asks.isEmpty { summary.append("Уточнити") }
         summary += d.visible.filter { ["gym", "spanish", "mealprep"].contains($0.id) || $0.cat == "custom" }.map { DailyFormat.hmMin(Int($0.s)) + " " + $0.title }
         return summary.joined(separator: " · ")
     }
@@ -170,6 +173,7 @@ struct DayDetail: View {
     let key: String
     let onEdit: (VEvent) -> Void
     @State private var selectedBlock: VBlock?
+    @State private var editing: IdString?
 
     var body: some View {
         let d = model.engine.day(key)
@@ -183,7 +187,10 @@ struct DayDetail: View {
                 }
                 Spacer()
                 if let p = d?.progress, p.done + p.missed > 0 { Pill(text: "\(p.pct)%", symbol: "checkmark") }
+                Button("Змінити день") { editing = IdString(id: key) }.font(.subheadline).buttonStyle(.bordered)
             }
+            ForEach(d?.asks ?? []) { a in AskCard(a: a, showDate: false).id(a.key + a.id) }
+            ForEach(d?.warn ?? [], id: \.self) { Label($0, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(.secondary) }
             if let m, !m.events.isEmpty {
                 ForEach(m.events, id: \.self) { e in Label(e, systemImage: "exclamationmark.circle").font(.subheadline.weight(.medium)) }
             }
@@ -212,6 +219,7 @@ struct DayDetail: View {
                 DayTimeline(day: d, now: Date(), currentId: key == model.todayKey ? model.engine.view()?.id : nil, onOpen: { selectedBlock = $0 })
             }
         }
+        .sheet(item: $editing) { DayEditor(key: $0.id) }
         .sheet(item: $selectedBlock) { BlockSheet(block: $0, key: key).presentationDetents([.medium, .large]) }
     }
 }

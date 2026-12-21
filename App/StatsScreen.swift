@@ -16,6 +16,7 @@ struct StatsScreen: View {
             let s = model.engine.stats(from: from, to: to)
             ScrollView {
                 VStack(spacing: 12) {
+                    if let w = model.engine.work(), w.active || w.over { WorkSummaryCard(w: w) }
                     Picker("Період", selection: $range) { ForEach(StatRange.allCases) { Text($0.rawValue).tag($0) } }.pickerStyle(.segmented)
                     if let s, s.days > 0 {
                         Card {

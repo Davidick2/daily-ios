@@ -64,7 +64,7 @@ struct BlockGlyph: View {
 struct StatusText: View {
     let st: String
     var body: some View {
-        let t: String = ["done": "Виконано", "skipped": "Пропущено", "overdue": "Не відмічено", "past": "Не відмічено", "moved": "Перенесено", "cancelled": "Скасовано", "now": "Зараз"][st] ?? ""
+        let t: String = ["done": "Виконано", "skipped": "Пропущено", "overdue": "Не відмічено", "past": "Не відмічено", "moved": "Перенесено", "cancelled": "Скасовано", "now": "Зараз", "ask": "Уточнити"][st] ?? ""
         if !t.isEmpty {
             Text(t).font(.caption.weight(st == "now" ? .semibold : .regular)).foregroundStyle(st == "now" ? .primary : .secondary)
         }

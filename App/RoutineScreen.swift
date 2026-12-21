@@ -31,6 +31,7 @@ struct RoutineScreen: View {
                         NavigationLink { MealsView() } label: { RoutineTile(title: "Харчування", icon: "fork.knife") }
                         NavigationLink { ShopView() } label: { RoutineTile(title: "Покупки", icon: "cart") }
                         NavigationLink { CollegeView() } label: { RoutineTile(title: "Коледж", icon: "graduationcap") }
+                        if model.engine.work() != nil { NavigationLink { WorkView() } label: { RoutineTile(title: "Практика", icon: "briefcase") } }
                         NavigationLink { TransportView() } label: { RoutineTile(title: "Транспорт", icon: "bus") }
                         NavigationLink { SessionsView(kind: "gym") } label: { RoutineTile(title: "Тренування", icon: "dumbbell") }
                         NavigationLink { SessionsView(kind: "spanish") } label: { RoutineTile(title: "Іспанська", icon: "character.book.closed") }
@@ -556,6 +557,7 @@ struct TransportView: View {
                 Text("Розклад збережено в застосунку" + (checked.isEmpty ? "" : ", перевірено " + checked) + ". Daily не отримує дані про затримки й не працює з мережею.")
                     .font(.footnote).foregroundStyle(.secondary)
                 NavigationLink("Час удома після коледжу") { HomeByEditor() }
+                NavigationLink("Виправити час виходу") { LeaveFixEditor() }
                 Stepper("Бажаний запас до уроку: \(model.engine.int("transport.spareCollege")) хв", value: Binding(get: { model.engine.int("transport.spareCollege") }, set: { model.set("transport.spareCollege", $0) }), in: 1...30)
                 Toggle("Завжди обирати рейс із запасом", isOn: Binding(get: { model.engine.bool("transport.preferBuffer") }, set: { model.set("transport.preferBuffer", $0) }))
             }

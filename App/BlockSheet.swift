@@ -25,6 +25,9 @@ struct BlockSheet: View {
                     }
                     .padding(.vertical, 4)
                 }
+                if b.ask, let a = model.engine.day(key)?.asks.first(where: { $0.id == b.id }) {
+                    Section { AskCard(a: a, showDate: false).listRowInsets(EdgeInsets()) }
+                }
                 if !b.steps.isEmpty {
                     Section("Маршрут") {
                         ForEach(Array(b.steps.enumerated()), id: \.offset) { _, s in
@@ -70,10 +73,17 @@ struct BlockSheet: View {
                         }
                     }
                 }
-                if today && !b.gap {
+                if today && !b.gap && !b.pend {
                     Section {
                         if b.id == "gym" {
                             Button { model.act("finish", "gym"); dismiss() } label: { Label("Закінчив тренування", systemImage: "checkmark") }
+                        } else if b.id == "work" && b.isDone {
+                            Button { model.act("reopen", "work") } label: { Label("Скасувати завершення", systemImage: "arrow.uturn.backward") }
+                        } else if b.id == "work" || b.id == "work-ret" {
+                            if model.engine.day(key)?.edit.done == false { Button { model.act("finish", "work"); dismiss() } label: { Label("Закінчив практику", systemImage: "checkmark") } }
+                            if b.id == "work-ret" { Button { model.act("done", "work-ret"); dismiss() } label: { Label("Вдома", systemImage: "house") } }
+                        } else if b.id == "work-go" && !b.isClosed {
+                            Button { model.act("done", "work-go"); dismiss() } label: { Label("На місці", systemImage: "checkmark") }
                         } else if b.isClosed {
                             Button { model.act("reopen", b.id) } label: { Label("Повернути в план", systemImage: "arrow.uturn.backward") }
                         } else if b.type == "fixed" {
