@@ -36,6 +36,7 @@ struct DailyProvider: TimelineProvider {
             completion(Timeline(entries: [placeholder(in: context)], policy: .after(Date().addingTimeInterval(3600))))
             return
         }
+        KeychainBridge.markWidgetSeen()
         let now = Date(), n = settingNext(e), btn = e.bool("app.widgetButton")
         var views = e.timeline(from: now, count: 40)
         if views.isEmpty, let v = e.view(now) { views = [v] }
