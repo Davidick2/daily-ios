@@ -92,7 +92,7 @@ struct SigningInfo {
         func list(_ info: SigningInfo?) -> [String]? { info?.signature.map { $0["keychain-access-groups"] as? [String] ?? [] } }
         let own = list(Bundle.main.bundleURL.pathExtension == "appex" ? widget : app) ?? []
         guard let a = list(app), let w = list(widget) else { return own }
-        return a.filter(w.contains)
+        return a.filter { w.contains($0) }
     }
 
     static func report() -> String {
@@ -101,19 +101,23 @@ struct SigningInfo {
             return values.isEmpty ? "Відсутні" : values.joined(separator: ", ")
         }
         let teamMatches = app.team != nil && app.team == widget?.team
-        return [
-            "Застосунок: " + (app.bundle.bundleIdentifier ?? "—"),
-            "Віджет: " + (widget?.bundle.bundleIdentifier ?? "—"),
-            "Team ID збігається: " + (teamMatches ? "так" : "ні / невідомо"),
-            "Групи підпису застосунку: " + groups(app.signedGroups),
-            "Групи профілю застосунку: " + groups(app.profileGroups),
-            "Групи підпису віджета: " + groups(widget?.signedGroups),
-            "Групи профілю віджета: " + groups(widget?.profileGroups),
-            "Спільні дозволені групи: " + groups(commonGroups),
-            "Запис у спільний контейнер: " + (DailyShared.groupURL != nil ? "доступний" : "недоступний"),
-            "Групи Keychain в обох підписах: " + groups(keychainCandidates),
-            "Обмін через Keychain: " + (KeychainBridge.group ?? (DailyShared.groupURL != nil ? "не потрібен" : "недоступний")),
-            "Віджет востаннє читав дані: " + (KeychainBridge.widgetSeen.map { DailyFormat.key($0) + " " + DailyFormat.hm($0) } ?? "—")
-        ].joined(separator: "\n")
+        let hasGroup = DailyShared.groupURL != nil
+        let bridge: String = KeychainBridge.group ?? (hasGroup ? "не потрібен" : "недоступний")
+        var seen = "—"
+        if let date = KeychainBridge.widgetSeen { seen = DailyFormat.key(date) + " " + DailyFormat.hm(date) }
+        var lines: [String] = []
+        lines.append("Застосунок: " + (app.bundle.bundleIdentifier ?? "—"))
+        lines.append("Віджет: " + (widget?.bundle.bundleIdentifier ?? "—"))
+        lines.append("Team ID збігається: " + (teamMatches ? "так" : "ні / невідомо"))
+        lines.append("Групи підпису застосунку: " + groups(app.signedGroups))
+        lines.append("Групи профілю застосунку: " + groups(app.profileGroups))
+        lines.append("Групи підпису віджета: " + groups(widget?.signedGroups))
+        lines.append("Групи профілю віджета: " + groups(widget?.profileGroups))
+        lines.append("Спільні дозволені групи: " + groups(commonGroups))
+        lines.append("Запис у спільний контейнер: " + (hasGroup ? "доступний" : "недоступний"))
+        lines.append("Групи Keychain в обох підписах: " + groups(keychainCandidates))
+        lines.append("Обмін через Keychain: " + bridge)
+        lines.append("Віджет востаннє читав дані: " + seen)
+        return lines.joined(separator: "\n")
     }
 }
