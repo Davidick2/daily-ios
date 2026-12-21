@@ -77,6 +77,19 @@ for (const x of J(N.events())) check('VEvent', x, 'event');
 check('VResult', J(N.toggleItem('2027-01-11', 'wake', 0, base + 7 * 3600e3)), 'toggleItem');
 check('VResult', J(N.setPath('app.theme', '"dark"')), 'setPath');
 
+// Період практики, питання дня й редактор дня (вигадані дати лютого).
+if (Object.keys(J(N.cfg()).periods || {}).length) {
+  for (let d = 0; d < 16; d++) {
+    const t = Date.UTC(2027, 1, 1 + d, 11), key = new Date(t).toISOString().slice(0, 10);
+    check('VDay', J(N.day(key, t)), 'період ' + key);
+    for (const h of [-4, -2, 0, 3, 5, 6, 8]) check('VView', J(N.view(t + h * 3600e3)), 'період view ' + key + ' ' + h);
+  }
+  const asks = J(N.asks(Date.UTC(2027, 1, 1, 6), 12));
+  for (const a of asks) { check('VAsk', a, 'ask ' + a.key); check('VResult', J(N.answer(a.key, a.id, 'skip')), 'answer'); }
+  check('VWork?', J(N.work(Date.UTC(2027, 1, 3, 11), '')), 'work');
+  for (const m of J(N.month(2027, 1))) check('VMonthDay', m, 'month ' + m.key);
+}
+
 const used = Object.keys(structs).length;
 if (process.argv.includes('--fields')) for (const [k, v] of Object.entries(structs)) console.log(k, Object.keys(v).length, Object.keys(v).join(','));
 console.log(JSON.stringify({ structs: used, errors: errors.length, first: errors.slice(0, 15) }));

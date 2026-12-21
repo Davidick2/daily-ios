@@ -67,6 +67,29 @@ function runDailySuite(N, text, expect) {
   const legacy = {type:'daily.backup',v:1,cfg:{week:{wake:{3:'10:00'}}},state:{days:{'2026-12-16':{b:{wake:{st:'done',at:480}},flags:{}}},events:[],tasks:[]}};
   expect(parse(N.importLegacy(JSON.stringify(legacy))).ok, 'legacy history merge');
   expect(day(gymDay,'17:21').blocks.find(b=>b.id==='gym')?.st==='done' && day(gymDay,'17:21').blocks.find(b=>b.id==='wake')?.st==='done' && parse(N.cfg()).week.wake['3']==='08:00', 'preserve both histories and current schedule');
+  // Період практики: вигадані «Демо-практика» й «Демо-свято».
+  expect(parse(N.init(text, null)).ok, 'period init');
+  const block = (d, id) => d.blocks.find(b => b.id === id);
+  let p = day('2027-02-01', '03:00');
+  expect(p.info.work && !p.info.college && block(p,'work').s === 600 && block(p,'work').e === 960, 'period shift');
+  expect(!p.blocks.some(b => b.cat === 'college') && !p.out && p.edit.leave === '09:35', 'period hides college and computes leave time');
+  expect(!day('2027-02-06').info.work && !day('2027-02-06').info.college, 'period weekend');
+  expect(!day('2027-02-13').info.work && day('2027-02-15','03:00').info.college, 'return date restores college');
+  p = day('2027-02-04', '03:00');
+  expect(block(p,'spanish').pend && p.asks.some(a => a.kind === 'time'), 'overlap is a question');
+  const other = JSON.stringify(day('2027-02-11', '03:00'));
+  expect(parse(N.answer('2027-02-04','spanish','time','18:00','18:45')).ok && block(day('2027-02-04','03:00'),'spanish').s === 1080, 'move one session');
+  expect(JSON.stringify(day('2027-02-11','03:00')) === other, 'other dates unchanged');
+  expect(block(day('2027-02-05','03:00'),'work').ask, 'holiday shift needs confirmation');
+  const total = parse(N.work(date('2027-02-01','08:00'),''));
+  expect(total.planned === 10 && total.planMin === 3600 && total.actMin === 0, 'planned hours');
+  expect(parse(N.view(date('2027-02-01','12:00'))).actions[0].id === 'finish', 'finish shift action');
+  N.act(date('2027-02-01','16:30'), '{"id":"finish","arg":"work"}');
+  expect(block(day('2027-02-01','16:31'),'work-ret').s === 990 && parse(N.work(date('2027-02-01','16:31'),'')).actMin === 390, 'actual hours and dependent return');
+  expect(parse(N.init(text,N.pack())).ok && parse(N.work(date('2027-02-02','08:00'),'')).actMin === 390, 'actual hours persist');
+  N.setPath('periods.demo.walkTo','35');
+  expect(day('2027-02-02','03:00').edit.leave === '09:20', 'walking time moves departure');
+  expect(!parse(N.setPath('periods.demo.to','"2027-01-01"')).ok, 'reject invalid period');
   expect(new Date(day('2027-03-28').wakeMs).toISOString() === '2027-03-28T06:00:00.000Z', 'spring DST');
   expect(new Date(day('2026-10-25').wakeMs).toISOString() === '2026-10-25T07:00:00.000Z', 'autumn DST');
 }
