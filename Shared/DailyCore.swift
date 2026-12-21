@@ -8,7 +8,7 @@ import Darwin
 
 enum DailyShared {
     static let defaultGroup = "group.ua.daily.app"
-    static let version = "2.3"
+    static let version = "2.4"
 
     /// Застосунок і віджет усередині нього: у розширенні Bundle.main вказує на .appex.
     static var appBundle: Bundle {
@@ -236,6 +236,7 @@ struct VBlock: Codable, Hashable, Identifiable {
     var s: Double; var e: Double; var sMs: Double; var eMs: Double; var st: String; var type: String
     var items: [String]; var gap: Bool; var over: Bool; var group: String; var lesson: Int; var brk: Bool
     var way: String; var steps: [VStep]; var counted: Bool; var meal: String; var planEnd: Double; var moved: Bool; var big: Bool
+    var ask: Bool; var pend: Bool
     var chk: [Int]?
 
     var start: Date { DailyFormat.fromMs(sMs) }
@@ -254,8 +255,10 @@ struct VView: Codable, Hashable {
     var label: String; var head: String; var time: String; var title: String; var sub: String; var items: [String]; var big: Bool
     var note: String; var mode: String; var actions: [VAction]; var link: String; var next: VNext?; var nextMs: Double
     var curStartMs: Double; var curEndMs: Double; var timerMs: Double; var untilMs: Double; var step: Int; var steps: Int
-    var up: [VBlock]; var progress: VProgress; var warn: [String]
+    var up: [VBlock]; var progress: VProgress; var warn: [String]; var cd: String; var cdMs: Double
 
+    /// Відлік до виходу, прибуття або кінця зміни.
+    var countdown: Date? { cdMs > 0 ? DailyFormat.fromMs(cdMs) : nil }
     var date0: Date { DailyFormat.fromMs(at) }
     var nextDate: Date { DailyFormat.fromMs(nextMs) }
     var curStart: Date { DailyFormat.fromMs(curStartMs) }
@@ -270,20 +273,35 @@ struct VPlan: Codable, Hashable {
 }
 
 struct VDayInfo: Codable, Hashable {
-    var key: String; var dow: Int; var kind: String; var label: String; var college: Bool; var offDay: Bool; var weekend: Bool
+    var key: String; var dow: Int; var kind: String; var label: String; var college: Bool; var work: Bool; var offDay: Bool; var weekend: Bool
     var offName: String; var flags: [String]
 }
 
 struct VDay: Codable, Hashable {
     var key: String; var info: VDayInfo; var blocks: [VBlock]; var warn: [String]; var progress: VProgress
     var wakeMs: Double; var bedMs: Double; var homeMs: Double; var out: VPlan?; var ret: VPlan?
+    var asks: [VAsk]; var edit: VDayEdit
     var visible: [VBlock] { blocks.filter { $0.id != "night" } }
 }
 
+/// Питання дня: свято або перетин, які треба підтвердити.
+struct VAsk: Codable, Hashable, Identifiable { var key: String; var id: String; var kind: String; var title: String; var text: String; var s: String; var e: String }
+struct VDayEdit: Codable, Hashable {
+    var wake: String; var bed: String; var leave: String; var home: String; var gym: [String]; var spanish: [String]; var work: [String]; var college: [String]
+    var period: String; var planned: Bool; var extra: Bool; var done: Bool; var factS: String; var factE: String; var breakSnack: String; var breakLunch: String; var changed: [String]
+}
+struct VWorkMonth: Codable, Hashable, Identifiable { var name: String; var n: Int; var min: Int; var id: String { name } }
+struct VWorkRow: Codable, Hashable, Identifiable { var key: String; var plan: Int; var act: Int; var s: String; var e: String; var st: String; var extra: Bool; var id: String { key } }
+/// Період практики: план і фактично відпрацьований час окремо.
+struct VWork: Codable, Hashable {
+    var id: String; var name: String; var official: String; var via: String; var place: String; var from: String; var to: String; var back: String
+    var active: Bool; var over: Bool; var planned: Int; var planMin: Int; var done: Int; var actMin: Int; var extraMin: Int; var off: Int; var unmarked: Int
+    var months: [VWorkMonth]; var rows: [VWorkRow]
+}
 struct VOwn: Codable, Hashable { var id: String; var name: String; var s: String; var e: String }
 struct VHist: Codable, Hashable { var t: Int; var d: Int; var m: Int; var pct: Int; var gym: String?; var col: String?; var miss: [String] }
 struct VMonthDay: Codable, Hashable, Identifiable {
-    var key: String; var info: VDayInfo; var events: [String]; var own: [VOwn]; var spanish: String; var gym: String; var college: String; var hist: VHist?
+    var key: String; var info: VDayInfo; var events: [String]; var own: [VOwn]; var spanish: String; var gym: String; var work: String; var ask: Bool; var college: String; var hist: VHist?
     var id: String { key }
 }
 
@@ -545,6 +563,9 @@ final class Engine {
     @discardableResult func setOff(from: String, to: String, name: String, remove: Bool = false) -> VResult? {
         decode(VResult.self, call("setOff", [Engine.json(["from": from, "to": to, "name": name, "kind": "vacation", "remove": remove] as [String: Any])]))
     }
+    func asks(days: Int = 8) -> [VAsk] { decode([VAsk].self, call("asks", [DailyFormat.ms(Date()), days])) ?? [] }
+    @discardableResult func answer(_ a: VAsk, _ choice: String, _ s: String, _ e: String) -> VResult? { decode(VResult.self, call("answer", [a.key, a.id, choice, s, e])) }
+    func work(_ id: String? = nil) -> VWork? { decode(VWork?.self, call("work", [DailyFormat.ms(Date()), id ?? ""])) ?? nil }
     func shopMark(_ id: String, _ field: String) { call("shopMark", [id, field]) }
     func shopReset() { call("shopReset") }
     func importText(_ s: String) -> VResult? {
