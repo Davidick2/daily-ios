@@ -8,7 +8,7 @@ import Darwin
 
 enum DailyShared {
     static let defaultGroup = "group.ua.daily.app"
-    static let version = "2.2"
+    static let version = "2.3"
 
     /// Застосунок і віджет усередині нього: у розширенні Bundle.main вказує на .appex.
     static var appBundle: Bundle {
@@ -47,7 +47,8 @@ enum DailyShared {
     static var containerURL: URL {
         groupURL ?? FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
     }
-    static var isShared: Bool { groupURL != nil }
+    /// Застосунок і віджет бачать ті самі дані: через App Group або через спільний Keychain.
+    static var isShared: Bool { groupURL != nil || KeychainBridge.group != nil }
 }
 
 // MARK: - Файл даних
@@ -69,7 +70,7 @@ final class DataStore {
         dir = DailyShared.containerURL.appendingPathComponent("Daily", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         // A corrected signing profile may make the group available after a previous local-only install.
-        if DailyShared.isShared && Bundle.main.bundleURL.pathExtension != "appex" {
+        if DailyShared.groupURL != nil && Bundle.main.bundleURL.pathExtension != "appex" {
             let fm = FileManager.default
             let old = fm.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("Daily", isDirectory: true)
             if old != dir {
@@ -114,6 +115,43 @@ final class DataStore {
 
     var modified: Date? {
         (try? FileManager.default.attributesOfItem(atPath: file.path))?[.modificationDate] as? Date
+    }
+
+    // MARK: обмін через Keychain, коли немає App Group
+
+    private var known: [String: String] {
+        get { (try? JSONDecoder().decode([String: String].self, from: Data(contentsOf: dir.appendingPathComponent("bridge.json")))) ?? [:] }
+        set { try? JSONEncoder().encode(newValue).write(to: dir.appendingPathComponent("bridge.json"), options: .atomic) }
+    }
+
+    /// Звірити файли цього процесу зі спільною версією. Локальна зміна надсилається,
+    /// зміна з іншого процесу (застосунок або віджет) записується сюди.
+    @discardableResult func sync() -> Bool {
+        guard KeychainBridge.group != nil else { return true }
+        return exclusive { () -> Bool in
+            let before = known
+            var revisions = before, ok = true, pulled = false
+            // Спочатку розклад, потім відмітки: історія не повинна випередити дані, до яких належить.
+            for (name, url) in [("defaults", defaults), ("db", file)] {
+                let local = try? Data(contentsOf: url)
+                let localRevision = local.map(KeychainBridge.hash)
+                let shared = KeychainBridge.revision(name)
+                if let shared, shared == localRevision {
+                    revisions[name] = shared
+                } else if let shared, shared != before[name] || local == nil {
+                    guard let data = KeychainBridge.read(name), KeychainBridge.hash(data) == shared,
+                          (try? data.write(to: url, options: .atomic)) != nil else { ok = false; continue }
+                    revisions[name] = shared
+                    pulled = true
+                } else if let local {
+                    if KeychainBridge.write(name, local) { revisions[name] = localRevision } else { ok = false }
+                }
+            }
+            if revisions != before { known = revisions }
+            // Рушій стежить за часом файла відміток: новий розклад теж має його перезапустити.
+            if pulled { try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: file.path) }
+            return ok
+        } ?? false
     }
 
     @discardableResult func write(_ s: String) -> Bool {
@@ -416,6 +454,7 @@ final class Engine {
         lock.lock(); defer { lock.unlock() }
         let store = DataStore.shared
         let loaded = store.exclusive {
+            store.sync()
             readDefaults()
             let saved: Any = store.read(store.file).map { $0 as Any } ?? NSNull()
             var r = decode(VResult.self, call("init", [defaultsText, saved]))
@@ -433,6 +472,7 @@ final class Engine {
     /// Віджет або застосунок могли змінити файл: перечитати.
     func refreshIfNeeded() {
         lock.lock(); defer { lock.unlock() }
+        DataStore.shared.sync()
         if DataStore.shared.modified != stamp { load() }
     }
 
@@ -440,8 +480,10 @@ final class Engine {
         lock.lock(); defer { lock.unlock() }
         let store = DataStore.shared
         let success = store.exclusive {
+            store.sync()
             guard store.modified == stamp else { load(); return false }
             let written = store.write(call("pack"))
+            if written { store.sync() }
             stamp = store.modified
             return written
         } ?? false

@@ -86,6 +86,15 @@ struct SigningInfo {
         return allowed.sorted()
     }
 
+    /// Групи Keychain, дозволені підписом і застосунку, і віджету, у порядку спроб.
+    /// "TEAM.*" у підписі для Keychain є звичайною назвою групи, тому пробується й сама ця назва.
+    static var keychainCandidates: [String] {
+        func list(_ info: SigningInfo?) -> [String]? { info?.signature.map { $0["keychain-access-groups"] as? [String] ?? [] } }
+        let own = list(Bundle.main.bundleURL.pathExtension == "appex" ? widget : app) ?? []
+        guard let a = list(app), let w = list(widget) else { return own }
+        return a.filter(w.contains)
+    }
+
     static func report() -> String {
         func groups(_ values: [String]?) -> String {
             guard let values else { return "Не вдалося прочитати" }
@@ -101,7 +110,10 @@ struct SigningInfo {
             "Групи підпису віджета: " + groups(widget?.signedGroups),
             "Групи профілю віджета: " + groups(widget?.profileGroups),
             "Спільні дозволені групи: " + groups(commonGroups),
-            "Запис у спільний контейнер: " + (DailyShared.isShared ? "доступний" : "недоступний")
+            "Запис у спільний контейнер: " + (DailyShared.groupURL != nil ? "доступний" : "недоступний"),
+            "Групи Keychain в обох підписах: " + groups(keychainCandidates),
+            "Обмін через Keychain: " + (KeychainBridge.group ?? (DailyShared.groupURL != nil ? "не потрібен" : "недоступний")),
+            "Віджет востаннє читав дані: " + (KeychainBridge.widgetSeen.map { DailyFormat.key($0) + " " + DailyFormat.hm($0) } ?? "—")
         ].joined(separator: "\n")
     }
 }
