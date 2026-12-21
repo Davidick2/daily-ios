@@ -80,7 +80,7 @@ jobs:
           xcrun simctl install "$DEVICE" sim-build/Build/Products/Debug-iphonesimulator/Daily.app
           CONTAINER=$(xcrun simctl get_app_container "$DEVICE" ua.daily.app data)
           mkdir -p "$CONTAINER/Documents/Daily" screenshots
-          node -e 'const fs=require("fs");const f=JSON.parse(fs.readFileSync("Shared/Engine/defaults.json"));delete f._fixture;fs.writeFileSync(process.argv[1],JSON.stringify(f))' "$CONTAINER/Documents/Daily/defaults.json"
+          node tools/visual-fixture.mjs "$CONTAINER/Documents/Daily/defaults.json"
           for theme in light dark; do
             xcrun simctl ui "$DEVICE" appearance "$theme"
             for tab in today calendar routine stats settings; do
@@ -88,6 +88,17 @@ jobs:
               xcrun simctl launch "$DEVICE" ua.daily.app --daily-visual-test --daily-tab "$tab"
               sleep 2
               xcrun simctl io "$DEVICE" screenshot "screenshots/$theme-$tab.png"
+            done
+          done
+          node tools/visual-fixture.mjs "$CONTAINER/Documents/Daily/defaults.json" period
+          TODAY=$(TZ=Europe/Madrid date +%F); NEXT=$(TZ=Europe/Madrid date -v+1d +%F)
+          for theme in light dark; do
+            xcrun simctl ui "$DEVICE" appearance "$theme"
+            for sheet in none work "$TODAY" "$NEXT"; do
+              xcrun simctl terminate "$DEVICE" ua.daily.app || true
+              xcrun simctl launch "$DEVICE" ua.daily.app --daily-visual-test --daily-tab today --daily-sheet "$sheet"
+              sleep 4
+              xcrun simctl io "$DEVICE" screenshot "screenshots/period-$theme-$sheet.png"
             done
           done
       - uses: actions/upload-artifact@v4
