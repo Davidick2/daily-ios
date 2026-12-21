@@ -70,7 +70,9 @@ struct WRing: View {
 struct Countdown: View {
     let v: VView
     var body: some View {
-        if v.next != nil, v.nextDate > Date() {
+        if let end = v.countdown, end > v.date0 {
+            HStack(spacing: 3) { Text(v.cd); Text(end, style: .relative) }
+        } else if v.next != nil, v.nextDate > Date() {
             HStack(spacing: 3) { Text("через"); Text(v.nextDate, style: .relative) }
         } else if v.curEnd > Date() && v.curEnd.timeIntervalSince(v.curStart) > 60 && v.timerMs > 0 {
             HStack(spacing: 3) { Text("ще"); Text(v.curEnd, style: .relative) }
@@ -151,6 +153,7 @@ struct MediumView: View {
                 .foregroundStyle(.secondary)
                 Text(v.title).font(.system(size: 17, weight: .bold)).lineLimit(2).minimumScaleFactor(0.85).padding(.top, 3).widgetAccentable()
                 VStack(alignment: .leading, spacing: 2) {
+                    if v.countdown != nil && !v.sub.isEmpty { Text(v.sub) }
                     if !v.time.isEmpty { Text(v.time).monospacedDigit() }
                     Countdown(v: v)
                 }
@@ -207,7 +210,8 @@ struct LargeView: View {
                     Countdown(v: v)
                 }
                     .font(.system(size: 13, weight: .medium).monospacedDigit()).foregroundStyle(.secondary).lineLimit(1)
-                if let first = v.items.first { Text(first).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1) }
+                if v.countdown != nil && !v.sub.isEmpty { Text(v.sub).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1) }
+                else if let first = v.items.first { Text(first).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1) }
                 if button, v.mainAction != nil { DoneButton(v: v).padding(.top, 4) }
             }
             .widgetURL(URL(string: "daily://block/" + v.id))
