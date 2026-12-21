@@ -11,8 +11,8 @@ var N = (function () {
     return s.replace(/\u27E8(\w+)\u27E9/g, function (m, k) { var v = nm[k] != null ? String(nm[k]) : (TOK[k] || ''); return JSON.stringify(v).slice(1, -1); });
   };
   var CAT = function (c) { return E.CAT[c] || E.CAT.custom; };
-  var SKIP = ['night', 'sleep', 'before'];
-  var countable = function (b) { return !b.gap && !b.brk && SKIP.indexOf(b.id) < 0 && b.cat !== 'free'; };
+  var SKIP = ['night', 'sleep', 'before', 'work-in'];
+  var countable = function (b) { return !b.gap && !b.brk && !b.pend && SKIP.indexOf(b.id) < 0 && b.cat !== 'free'; };
   var doneish = function (b) { return b.st === 'done'; };
   var missed = function (b) { return b.st === 'skipped'; };
   var ms = function (key, min) { return E.dateAt(key, min).getTime(); };
@@ -26,7 +26,7 @@ var N = (function () {
       id: b.id, cat: b.cat, icon: c[1], label: c[0], title: b.title, sub: b.sub || '', s: b.s, e: b.e, sMs: ms(key, b.s), eMs: ms(key, Math.max(b.s, b.e)),
       st: b.st || 'planned', type: b.type, items: b.items || [], gap: !!b.gap, over: !!b.over, group: b.group || '', lesson: b.lesson != null ? b.lesson : -1,
       brk: !!b.brk, way: b.way || '', steps: (b.steps || []).map(function (s) { return step(s, key); }), counted: countable(b), meal: b.meal ? b.meal.id : '',
-      planEnd: b.planEnd != null ? b.planEnd : -1, moved: !!b.moved, big: !!b.big
+      planEnd: b.planEnd != null ? b.planEnd : -1, moved: !!b.moved, big: !!b.big, ask: !!b.ask, pend: !!b.pend
     };
   }
   function prog(D) {
@@ -42,7 +42,7 @@ var N = (function () {
     };
   }
   function offName(key) { var o = (db.cfg.calendar.off || []).find(function (x) { return key >= x.from && key <= x.to; }); return o ? o.name : ''; }
-  function info(key) { var i = E.dayInfo(db, key); return { key: key, dow: i.dow, kind: i.kind, label: i.label, college: i.college, offDay: i.offDay, weekend: i.weekend, offName: offName(key), flags: Object.keys(i.flags).filter(function (k) { return i.flags[k]; }) }; }
+  function info(key) { var i = E.dayInfo(db, key); return { key: key, dow: i.dow, kind: i.kind, label: i.label, college: i.college, work: i.work, offDay: i.offDay, weekend: i.weekend, offName: offName(key), flags: Object.keys(i.flags).filter(function (k) { return i.flags[k]; }) }; }
 
   function init(defJSON, savedJSON) {
     DEF = JSON.parse(defJSON); var s = null, err = '';
@@ -55,11 +55,11 @@ var N = (function () {
   function pack() { return J(E.pack(DEF, db)); }
 
   function upcoming(D, now, cur, n) {
-    return D.blocks.filter(function (b) { return !b.gap && !E.isClosed(b) && b.s > now && b !== cur && SKIP.indexOf(b.id) < 0 && !b.brk; }).slice(0, n || 4);
+    return D.blocks.filter(function (b) { return !b.gap && !b.pend && !E.isClosed(b) && b.s > now && b !== cur && SKIP.indexOf(b.id) < 0 && !b.brk; }).slice(0, n || 4);
   }
   function viewAt(t) {
     var date = new Date(t), v = E.view(db, date), key = v.key, now = v.now, D = v.D, f = E.face(v);
-    var nx = v.next && v.D.blocks.find(function (b) { return !b.gap && !E.isClosed(b) && b.s > now && b !== v.cur; });
+    var nx = v.next && v.D.blocks.find(function (b) { return !b.gap && !b.pend && !E.isClosed(b) && b.s > now && b !== v.cur; });
     var nextMs = nx ? ms(key, nx.steps && nx.way === 'ret' && nx.plan ? nx.plan.leave : nx.s) : ms(E.addDays(key, 1), E.wakeFor(db, E.addDays(key, 1)).wake);
     return {
       key: key, at: t, day: v.day, date: v.date, id: v.id, cat: v.cat, icon: v.icon, label: v.label, head: f.head, time: v.time, title: v.title, sub: v.sub || '',
@@ -69,7 +69,7 @@ var N = (function () {
       next: v.next ? { t: v.next.t, at: v.next.at || '' } : null, nextMs: nextMs,
       curStartMs: ms(key, v.cur.s), curEndMs: ms(key, Math.max(v.cur.s, Math.min(v.cur.e, 1440))), timerMs: v.timer != null ? ms(key, v.timer) : 0,
       untilMs: ms(key, v.until), step: v.step != null ? v.step : -1, steps: v.cur.steps ? v.cur.steps.length : 0,
-      up: upcoming(D, now, v.cur, 6).map(function (b) { return blk(b, key); }), progress: prog(D), warn: D.warn || []
+      up: upcoming(D, now, v.cur, 6).map(function (b) { return blk(b, key); }), progress: prog(D), warn: D.warn || [], cd: v.cd || '', cdMs: v.cdAt != null ? ms(key, v.cdAt) : 0
     };
   }
   function view(t) { return J(viewAt(t)); }
@@ -88,7 +88,58 @@ var N = (function () {
     var D = E.buildDay(db, key, nowFor(key, t));
     var chk = (db.state.days[key] || {}).chk || {};
     return J({ key: key, info: info(key), blocks: D.blocks.map(function (b) { var o = blk(b, key); o.chk = chk[b.id] || []; return o; }), warn: D.warn, progress: prog(D),
-      wakeMs: ms(key, D.wakeAt), bedMs: ms(key, D.bed), homeMs: D.home != null ? ms(key, D.home) : 0, out: plan(D.out, key), ret: plan(D.ret, key) });
+      wakeMs: ms(key, D.wakeAt), bedMs: ms(key, D.bed), homeMs: D.home != null ? ms(key, D.home) : 0, out: plan(D.out, key), ret: plan(D.ret, key), asks: (D.asks || []).map(function (a) { return askOut(a, key); }), edit: edit(key, D) });
+  }
+  function askOut(a, key) { return { key: key, id: a.id, kind: a.kind, title: a.title, text: a.text, s: a.s || '', e: a.e || '' }; }
+  // Значення для редактора одного дня: що діє зараз і що змінено саме для цієї дати.
+  function edit(key, D) {
+    var d = db.state.days[key] || {}, over = d.over || {}, W = E.workFor(db, key), g = E.session(db, key, 'gym'), s = E.session(db, key, 'spanish'), L = E.lessons(db, key), P = E.periodAt(db, key);
+    var pair = function (x) { return x ? [E.hm(x.s), E.hm(x.e)] : []; }, S = (d.b || {}).work, fact = d.fact || {}, br = Object.assign({}, W ? W.p.breaks : {}, over.breaks);
+    var changed = Object.keys(over); if (d.wake) changed.push('wake'); if (d.homeAt) changed.push('home'); if (d.fact) changed.push('fact'); if (d.conf) changed.push('conf'); changed = changed.concat(Object.keys(d.flags || {}));
+    return { wake: E.hm(D.wakeAt), bed: E.hm(D.bed), leave: W ? E.hm(W.leave) : D.out ? E.hm(D.out.leave) : '', home: D.home != null ? E.hm(D.home) : '', gym: pair(g), spanish: pair(s), work: pair(W), college: pair(L),
+      period: P ? P.name : '', planned: !!P && E.workPlanned(db, key, P), extra: !!(W && W.extra), done: !!(fact.e || (S && S.st === 'done')), factS: fact.s || (W ? E.hm(W.s) : ''), factE: fact.e || (S && S.st === 'done' ? E.hm(S.at) : W ? E.hm(W.e) : ''),
+      breakSnack: br.snack1 || '', breakLunch: br.lunch || '', changed: changed };
+  }
+  // Що треба підтвердити найближчими днями.
+  function asks(t, days) {
+    var out = [], k = todayKey(t), now = E.minOf(new Date(t));
+    for (var i = 0; i < (days || 8); i++) { var key = E.addDays(k, i); E.buildDay(db, key, i ? -1 : now).asks.forEach(function (a) { if (i || !a.e || E.m(a.e) > now) out.push(askOut(a, key)); }); }
+    return J(out);
+  }
+  // Відповідь на питання дня: лише для цієї дати, шаблон не змінюється.
+  function answer(key, id, choice, from, to) {
+    var d = E.dayW(db, key); d.over = d.over || {}; d.conf = d.conf || {};
+    if (choice === 'ok') { d.conf[id] = true; }
+    else if (choice === 'time') { if (!(E.m(from) < E.m(to))) return J({ ok: false, err: 'Кінець має бути пізніше за початок' }); d.over[id] = [from, to]; d.conf[id] = true; delete d.flags[id === 'work' ? 'noWork' : 'noSpanish']; }
+    else if (choice === 'skip') { d.flags[id === 'work' ? 'noWork' : 'noSpanish'] = true; }
+    else { delete d.over[id]; delete d.conf[id]; delete d.flags[id === 'work' ? 'noWork' : 'noSpanish']; }
+    return J({ ok: true, msg: choice === 'ok' ? 'Підтверджено' : choice === 'time' ? 'Новий час збережено лише для цього дня' : choice === 'skip' ? 'Пропущено лише цього дня' : 'Повернуто' });
+  }
+
+  // Практика: план і фактичні години рахуються окремо. Без відмітки години не зараховуються.
+  var MONTHS = ['Січень', 'Лютий', 'Березень', 'Квітень', 'Травень', 'Червень', 'Липень', 'Серпень', 'Вересень', 'Жовтень', 'Листопад', 'Грудень'];
+  function shift(key, today) {
+    var d = db.state.days[key] || {}, P = E.periodAt(db, key), planned = !!P && E.workPlanned(db, key, P), W = E.workFor(db, key), S = (d.b || {}).work, fact = d.fact || {}, h = ((db.state.hist || {})[key] || {}).w;
+    if (!planned && !W && !h) return null;
+    var plan = planned ? E.m(P.end) - E.m(P.start) : 0, s = fact.s ? E.m(fact.s) : W ? W.s : 0, e = fact.e ? E.m(fact.e) : S && S.st === 'done' ? S.at : null, act = W && e != null ? Math.max(0, e - s) : 0;
+    if (!W && !planned && h) { act = h.a; s = h.s; e = h.e; }
+    var x = (db.cfg.confirm || {})[key], ask = !!(W && x && (x.what || []).indexOf('work') >= 0 && !(d.conf || {}).work);
+    var st = act > 0 ? 'done' : !W ? 'off' : ask ? 'ask' : key < today ? 'unmarked' : 'planned';
+    return { key: key, plan: plan, act: act, s: W || act ? E.hm(s) : '', e: act ? E.hm(e) : W ? E.hm(W.e) : '', st: st, extra: !!(W && W.extra) };
+  }
+  function work(t, id) {
+    var all = E.workPeriods(db), today = todayKey(t), p = id ? all.find(function (x) { return x.id === id; }) : all.find(function (x) { return today <= E.addDays(x.to, 14); }) || all[all.length - 1];
+    if (!p) return J(null);
+    var rows = [], months = [], sum = { n: 0, min: 0, done: 0, act: 0, extra: 0, off: 0, unmarked: 0 }, next = all[all.indexOf(p) + 1], keys = {};
+    for (var k = p.from; k <= p.to; k = E.addDays(k, 1)) keys[k] = 1;
+    Object.keys(db.state.days).forEach(function (q) { if (((db.state.days[q] || {}).over || {}).work && q >= p.from && (!next || q < next.from)) keys[q] = 1; });
+    Object.keys(keys).sort().forEach(function (q) {
+      var r = shift(q, today); if (!r) return; rows.push(r);
+      if (r.plan) { sum.n++; sum.min += r.plan; var name = MONTHS[+q.slice(5, 7) - 1], g = months.find(function (x) { return x.name === name; }); if (!g) months.push(g = { name: name, n: 0, min: 0 }); g.n++; g.min += r.plan; }
+      if (r.act) { sum.done++; sum.act += r.act; if (r.extra) sum.extra += r.act; } if (r.st === 'off') sum.off++; if (r.st === 'unmarked') sum.unmarked++;
+    });
+    return J({ id: p.id, name: p.name, official: p.official || '', via: p.via || '', place: p.place || '', from: p.from, to: p.to, back: p.back || '', active: today >= p.from && today <= p.to, over: today > p.to || (today === p.to && !!rows.find(function (r) { return r.key === today && r.act; })),
+      planned: sum.n, planMin: sum.min, done: sum.done, actMin: sum.act, extraMin: sum.extra, off: sum.off, unmarked: sum.unmarked, months: months, rows: rows });
   }
 
   function month(y, m0) {
@@ -98,14 +149,14 @@ var N = (function () {
       var sp = E.session(db, key, 'spanish'), gy = E.session(db, key, 'gym'), L = E.lessons(db, key);
       out.push({ key: key, info: i, events: ev.filter(function (x) { return x.date === key; }).map(function (x) { return x.name; }),
         own: (db.state.events || []).filter(function (x) { return E.evOn(x, key); }).map(function (x) { return { id: x.id, name: x.name, s: x.s, e: x.e }; }),
-        spanish: sp ? E.hm(sp.s) + '–' + E.hm(sp.e) : '', gym: gy ? gy.name + ' ' + E.hm(gy.s) + '–' + E.hm(gy.e) : '', college: L ? E.hm(L.s) + '–' + E.hm(L.e) : '',
+        spanish: sp ? E.hm(sp.s) + '–' + E.hm(sp.e) : '', gym: gy ? gy.name + ' ' + E.hm(gy.s) + '–' + E.hm(gy.e) : '', work: i.work ? E.hm(E.workFor(db, key).s) + '–' + E.hm(E.workFor(db, key).e) : '', ask: !!(db.cfg.confirm || {})[key], college: L ? E.hm(L.s) + '–' + E.hm(L.e) : '',
         hist: (db.state.hist || {})[key] || null });
     }
     return J(out);
   }
 
   // Історія: лише дні, у яких користувач щось відмітив.
-  function touched(key) { var d = db.state.days[key]; return !!d && ((d.b && Object.keys(d.b).length) || (d.legs && Object.keys(d.legs).length) || (d.flags && Object.keys(d.flags).some(function (k) { return d.flags[k]; })) || d.woke != null); }
+  function touched(key) { var d = db.state.days[key]; return !!d && ((d.b && Object.keys(d.b).length) || (d.legs && Object.keys(d.legs).length) || (d.flags && Object.keys(d.flags).some(function (k) { return d.flags[k]; })) || d.woke != null || d.fact); }
   function recordDay(key, t) {
     if (!touched(key)) return;
     var D = E.buildDay(db, key, nowFor(key, t)), i = E.dayInfo(db, key), S = (db.state.days[key] || {}).b || {}, p = prog(D);
@@ -119,10 +170,11 @@ var N = (function () {
     else if (E.session(db, key, 'gym') === null && db.cfg.gym.sessions[i.dow] && (i.flags.noGym || i.flags.sick)) gym = 'skip';
     var col = null;
     if (i.kind === 'college' && db.cfg.college.hours[i.dow]) col = i.flags.noCollege || i.flags.sick ? 'absent' : (S.college && S.college.st === 'done') || Object.keys(S).some(function (k) { return /^les\d+$/.test(k) && S[k].st === 'done'; }) ? 'present' : 'unknown';
-    db.state.hist[key] = { t: p.total, d: p.done, m: p.missed, pct: p.pct, gym: gym, col: col,
+    db.state.hist[key] = { t: p.total, d: p.done, m: p.missed, pct: p.pct, gym: gym, col: col, w: workHist(key, t),
       miss: skipped.map(function (b) { return b.title; }).slice(0, 20) };
     var keys = Object.keys(db.state.hist).sort(); while (keys.length > 400) delete db.state.hist[keys.shift()];
   }
+  function workHist(key, t) { var r = shift(key, todayKey(t)); return r && r.act ? { p: r.plan, a: r.act, s: E.m(r.s), e: E.m(r.e) } : null; }
   function record(t) { var k = todayKey(t); db.state.hist = db.state.hist || {}; recordDay(E.addDays(k, -1), t); recordDay(k, t); return J({ ok: true }); }
 
   function stats(fromKey, toKey, t) {
@@ -150,6 +202,11 @@ var N = (function () {
   function validate(n) {
     var k = E.keyOf(new Date());
     for (var i = 0; i < 7; i++) { var D = E.buildDay(n, E.addDays(k, i), -1); if (!isFinite(D.wakeAt) || !isFinite(D.bed) || D.blocks.length < 3) throw new Error('Некоректний час підйому або сну'); D.blocks.forEach(function (b) { if (!isFinite(b.s) || !isFinite(b.e) || b.title == null) throw new Error('Розклад не будується: ' + E.addDays(k, i) + ' ' + b.id); }); }
+    E.workPeriods(n).forEach(function (p) {
+      if (!/^\d{4}-\d\d-\d\d$/.test(p.from) || !/^\d{4}-\d\d-\d\d$/.test(p.to) || p.from > p.to) throw new Error('Перевір дати практики');
+      if (!(E.m(p.start) < E.m(p.end))) throw new Error('Кінець зміни має бути пізніше за початок');
+      [p.from, p.to].forEach(function (q) { E.buildDay(n, q, -1).blocks.forEach(function (b) { if (!isFinite(b.s) || !isFinite(b.e) || b.title == null) throw new Error('День практики не будується: ' + q); }); });
+    });
     var v = E.view(n, new Date()); if (/NaN|undefined/.test(J([v.time, v.title, v.until]))) throw new Error('Некоректні дані');
     E.notifications(n, new Date(), 2);
   }
@@ -177,10 +234,16 @@ var N = (function () {
   }
   function events() { return J(db.state.events || []); }
   function setDay(key, field, valueJSON) {
-    var d = E.dayW(db, key), v = JSON.parse(valueJSON);
+    var v = JSON.parse(valueJSON), bad = function (x) { return Array.isArray(x) && !(E.m(x[0]) < E.m(x[1])); };
+    if ((field === 'over' && v && Object.keys(v).some(function (k) { return bad(v[k]); })) || (field === 'fact' && v && v.s && v.e && bad([v.s, v.e]))) return J({ ok: false, err: 'Кінець має бути пізніше за початок' });
+    var d = E.dayW(db, key);
     if (field === 'wake') { if (v) d.wake = v; else delete d.wake; }
     else if (field === 'over') { d.over = d.over || {}; for (var k in v) { if (v[k]) d.over[k] = v[k]; else delete d.over[k]; } }
     else if (field === 'flag') { if (d.flags[v.f] === v.on) return J({ ok: true }); if (v.on) d.flags[v.f] = true; else delete d.flags[v.f]; }
+    else if (field === 'home') { if (v) d.homeAt = v; else delete d.homeAt; }
+    else if (field === 'fact') { if (v) d.fact = v; else { delete d.fact; if (d.b.work) delete d.b.work; } recordDay(key, Date.now()); }
+    // Повернути план дня, не чіпаючи відміток.
+    else if (field === 'plan') { ['over', 'wake', 'conf', 'homeAt'].forEach(function (k) { delete d[k]; }); d.flags = {}; }
     else if (field === 'clear') delete db.state.days[key];
     return J({ ok: true, day: db.state.days[key] || {} });
   }
@@ -189,8 +252,8 @@ var N = (function () {
     var d = E.dayW(db, key); d.chk = d.chk || {}; var L = d.chk[id] = d.chk[id] || [], i = L.indexOf(idx);
     if (i >= 0) L.splice(i, 1); else L.push(idx);
     var b = E.buildDay(db, key, nowFor(key, t)).blocks.find(function (q) { return q.id === id; }), all = b && b.items.length && b.items.every(function (_, j) { return L.indexOf(j) >= 0; });
-    var S = d.b[id]; if (all && !(S && S.st === 'done')) { d.b[id] = { st: 'done', at: Math.min(1439, nowFor(key, t) < 0 ? b.e : Math.max(0, nowFor(key, t))) }; }
-    else if (!all && S && S.st === 'done' && i >= 0) delete d.b[id];
+    var S = d.b[id]; if (b && b.list) all = false; if (all && !(S && S.st === 'done')) { d.b[id] = { st: 'done', at: Math.min(1439, nowFor(key, t) < 0 ? b.e : Math.max(0, nowFor(key, t))) }; }
+    else if (!all && !(b && b.list) && S && S.st === 'done' && i >= 0) delete d.b[id];
     record(t); return J({ ok: true, all: !!all });
   }
   function dayState(key) { return J(db.state.days[key] || {}); }
@@ -278,5 +341,5 @@ var N = (function () {
   return { init: init, pack: pack, view: view, timeline: timeline, day: day, month: month, record: record, stats: stats, act: act, notifications: notifications,
     cfg: cfg, defaults: defaults, setCfg: setCfg, setPath: setPath, resetPath: resetPath, saveEvent: saveEvent, deleteEvent: deleteEvent, events: events,
     setDay: setDay, dayState: dayState, toggleItem: toggleItem, setOff: setOff, care: care, meals: meals, dishes: dishes, mealInfo: mealInfo, shop: shop, shopMark: shopMark, shopReset: shopReset,
-    college: college, unconfirmed: unconfirmed, importText: importText, importLegacy: importLegacy, reset: reset, checkDefaults: checkDefaults, checkImport: checkImport, prepareImport: prepareImport, alarm: function (key) { return J(E.alarmPlan(db, key)); } };
+    college: college, unconfirmed: unconfirmed, importText: importText, importLegacy: importLegacy, reset: reset, checkDefaults: checkDefaults, checkImport: checkImport, prepareImport: prepareImport, asks: asks, answer: answer, work: work, alarm: function (key) { return J(E.alarmPlan(db, key)); } };
 })();
