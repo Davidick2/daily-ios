@@ -39,6 +39,9 @@ struct DailyApp: App {
     var body: some Scene {
         WindowGroup {
             RootView()
+                #if targetEnvironment(simulator)
+                .modifier(VisualTestSheet())
+                #endif
                 .environmentObject(model)
                 .environment(\.timeZone, DailyFormat.tz)
                 .preferredColorScheme(model.theme)

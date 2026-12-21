@@ -413,3 +413,20 @@ struct ChoresEditor: View {
         model.set(base, c)
     }
 }
+
+#if targetEnvironment(simulator)
+/// Лише для знімків у симуляторі: --daily-sheet work або --daily-sheet YYYY-MM-DD.
+struct VisualTestSheet: ViewModifier {
+    @State private var sheet: IdString?
+    func body(content: Content) -> some View {
+        content
+            .task {
+                let a = ProcessInfo.processInfo.arguments
+                if let i = a.firstIndex(of: "--daily-sheet"), a.indices.contains(i + 1), a[i + 1] != "none" { sheet = IdString(id: a[i + 1]) }
+            }
+            .sheet(item: $sheet) { x in
+                if x.id == "work" { NavigationStack { WorkView() } } else { DayEditor(key: x.id) }
+            }
+    }
+}
+#endif
