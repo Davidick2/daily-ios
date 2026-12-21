@@ -44,7 +44,7 @@ struct SettingsScreen: View {
                     NavigationLink { SigningDiagnosticsView() } label: { Label("Підпис і спільне сховище", systemImage: "checkmark.shield") }
                     NavigationLink { SnapshotsView() } label: { Label("Автоматичні копії", systemImage: "clock.arrow.circlepath") }
                 } header: { Text("Дані") } footer: {
-                    Text(DailyShared.isShared ? "Дані зберігаються лише на цьому iPhone, у спільній папці застосунку та віджетів. Автокопія — щодня, 14 днів." : "Спільна папка App Group недоступна: перевір підпис застосунку й віджета.")
+                    Text(DailyShared.isShared ? "Дані зберігаються лише на цьому iPhone, спільно для застосунку та віджетів. Автокопія — щодня, 14 днів." : "Спільне сховище недоступне: перевір підпис застосунку й віджета.")
                 }
                 Section("Не підтверджено") {
                     ForEach(model.engine.unconfirmed(), id: \.self) { Text($0).font(.footnote) }
@@ -83,7 +83,7 @@ struct SigningDiagnosticsView: View {
                     .foregroundStyle(DailyShared.isShared ? DailyPalette.accent : .orange)
                 Text(SigningInfo.report()).font(.footnote.monospaced()).textSelection(.enabled)
             } footer: {
-                Text("Це дані фактично встановлених підписів і профілів. Для роботи віджета обидві цілі повинні мати спільну дозволену групу та доступ до її контейнера.")
+                Text("Це дані фактично встановлених підписів і профілів. Для роботи віджета потрібна спільна група App Group або спільна група Keychain в обох підписах.")
             }
         }
         .navigationTitle("Підпис і сховище")
