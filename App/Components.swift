@@ -179,7 +179,8 @@ enum DailyModeText {
     }
     static func next(_ m: VMode) -> String {
         guard !m.nextKey.isEmpty else { return "" }
-        return "З " + DailyFormat.dayMonth(DailyFormat.date(m.nextKey)) + ": " + m.next + (m.wake.isEmpty ? "" : ", підйом о " + m.wake)
+        let day = DailyFormat.dayMonth(DailyFormat.date(m.nextKey)), wake = m.wake.isEmpty ? "" : ", підйом о " + m.wake
+        return "З \(day): \(m.next)\(wake)"
     }
 }
 

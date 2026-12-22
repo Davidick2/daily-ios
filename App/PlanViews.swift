@@ -48,7 +48,7 @@ struct AskCard: View {
         VStack(alignment: .leading, spacing: 10) {
             Label(showDate ? "Уточнити · " + DailyFormat.dayMonth(DailyFormat.date(a.key)) : "Уточнити", systemImage: "questionmark.circle")
                 .font(.subheadline.weight(.semibold)).foregroundStyle(DailyPalette.accent)
-            Text(a.title + (a.s.isEmpty ? "" : ", " + a.s + "–" + a.e)).font(.headline)
+            Text(a.s.isEmpty ? a.title : "\(a.title), \(a.s)–\(a.e)").font(.headline)
             Text(a.text).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if custom {
                 PairPickers(pair: pair) { pair = $0 }
@@ -285,7 +285,7 @@ private struct WorkRow: View {
         .contentShape(Rectangle())
     }
     private var note: String {
-        let names: [String: String] = ["done": "Відпрацьовано " + r.s + "–" + r.e, "off": "Без практики", "ask": "Уточнити зміну", "unmarked": "Не відмічено", "planned": "За планом " + r.s + "–" + r.e]
+        let names: [String: String] = ["done": "Відпрацьовано \(r.s)–\(r.e)", "off": "Без практики", "ask": "Уточнити зміну", "unmarked": "Не відмічено", "planned": "За планом \(r.s)–\(r.e)"]
         return (r.extra ? "Відпрацювання · " : "") + (names[r.st] ?? "")
     }
     private var icon: String {

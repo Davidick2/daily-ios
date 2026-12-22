@@ -160,7 +160,8 @@ enum DaySummary {
         if !d.college.isEmpty { x.append("Коледж " + d.college) }
         if !d.gym.isEmpty { x.append(d.gym) }
         if !d.spanish.isEmpty { x.append("Іспанська " + d.spanish + (d.ask ? " · уточнити" : "")) } else if d.ask { x.append("Уточнити") }
-        x += d.events + d.own.map { $0.name + " " + $0.s + "–" + $0.e }
+        x += d.events
+        x += d.own.map { "\($0.name) \($0.s)–\($0.e)" }
         if x.isEmpty { x.append(p == .vacation ? "Без занять" : d.info.label) }
         if d.changed { x.append("є зміни") }
         return x

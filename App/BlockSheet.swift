@@ -36,11 +36,17 @@ struct BlockSheet: View {
         }
     }
 
+    private func timeLine(_ b: VBlock, _ today: Bool) -> String {
+        let day: String = today ? "" : DailyFormat.dayMonth(DailyFormat.date(key)) + ", "
+        let from = DailyFormat.hmMin(Int(b.s)), to = DailyFormat.hmMin(Int(min(b.e, 1439))), length = DailyFormat.dur(Int(b.e - b.s))
+        return "\(day)\(from)–\(to) · \(length)"
+    }
+
     private func header(_ b: VBlock, _ today: Bool) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Label(b.label, systemImage: b.symbol).font(.subheadline.weight(.semibold)).foregroundStyle(DailyPalette.accent)
             Text(b.title).font(.title2.weight(.bold))
-            Text((today ? "" : DailyFormat.dayMonth(DailyFormat.date(key)) + ", ") + DailyFormat.hmMin(Int(b.s)) + "–" + DailyFormat.hmMin(Int(min(b.e, 1439))) + " · " + DailyFormat.dur(Int(b.e - b.s)))
+            Text(timeLine(b, today))
                 .font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
             if !b.sub.isEmpty { Text(b.sub).font(.subheadline) }
             if !b.hint.isEmpty { Text(b.hint).font(.footnote).foregroundStyle(.secondary) }
