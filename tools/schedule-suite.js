@@ -92,4 +92,88 @@ function runDailySuite(N, text, expect) {
   expect(!parse(N.setPath('periods.demo.to','"2027-01-01"')).ok, 'reject invalid period');
   expect(new Date(day('2027-03-28').wakeMs).toISOString() === '2027-03-28T06:00:00.000Z', 'spring DST');
   expect(new Date(day('2026-10-25').wakeMs).toISOString() === '2026-10-25T07:00:00.000Z', 'autumn DST');
+
+  // Шаблон канікул: вигаданий діапазон 14–29 червня 2027 (16 днів), літній час +02:00.
+  const S = (key, time) => Date.parse(key + 'T' + time + ':00+02:00'), sday = (key, time = '03:00') => parse(N.day(key, S(key, time))), sview = (key, time) => parse(N.view(S(key, time)));
+  const next = (key, n) => new Date(Date.parse(key + 'T12:00:00Z') + n * 864e5).toISOString().slice(0, 10), dow = key => new Date(key + 'T12:00:00Z').getUTCDay();
+  const hm = m => String(Math.floor(m / 60) % 24).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'), span = b => b && hm(b.s) + '–' + hm(b.e);
+  const sact = (key, time, a) => N.act(S(key, time), JSON.stringify(a)), from = '2027-06-14', to = '2027-06-29', dates = []; for (let k = from; k <= to; k = next(k, 1)) dates.push(k);
+  N.init(text, null);
+  // Без шаблону: старі профілі живуть за звичайним вихідним графіком, субота й неділя — за тижнем.
+  N.setPath('week.wake.off', '"09:00"'); expect(parse(N.setOff(JSON.stringify({ from, to, name: 'Тест', kind: 'vacation' }))).ok, 'plain vacation');
+  expect(dates.filter(k => sday(k).edit.wake === '09:00').length === 12 && sday('2027-06-19').edit.wake === '08:00', 'profile without a template keeps its behaviour');
+  // З шаблоном: одна година підйому на всіх 16 датах, навіть коли заняття у вихідні загалом вимкнено.
+  N.setPath('gym.onOffDays', 'false'); N.setPath('spanish.onOffDays', 'false');
+  expect(parse(N.setOff(JSON.stringify({ from, to, name: 'Тест', kind: 'vacation', tpl: 'rest', old: { from, to, name: 'Тест' } }))).ok, 'bind template');
+  expect(dates.length === 16 && dates.every(k => sday(k).edit.wake === '09:20'), 'template wake on every date');
+  expect(dates.slice(0, -1).every(k => sday(k).edit.bed === '23:30') && sday(to).edit.bed === '22:30', 'template bedtime, last evening before lessons is ordinary');
+  expect(dates.every(k => !!sday(k).blocks.find(b => b.id === 'gym') === [1, 3, 5].includes(dow(k)) && !!sday(k).blocks.find(b => b.id === 'spanish') === [2, 4].includes(dow(k))), 'template sessions only');
+  expect(dates.every(k => { const x = sday(k); return !x.info.college && !x.out && !x.ret && x.info.tpl === 'Вільні дні'; }), 'no college or commute');
+  expect(sday('2027-06-13').edit.wake === '08:00' && sday('2027-06-30').info.college && !sday('2027-06-30').info.tpl, 'range boundaries');
+  // Повна сітка дня: без накладань, дублів ID, порожніх блоків і розриву між поточною справою та наступною.
+  // Кінець залу за планом не є відміткою: доки не натиснуто «Закінчив», активним лишається тренування.
+  expect(sview('2027-06-14', '12:40').id === 'gym' && sday('2027-06-14', '12:40').blocks.find(b => b.id === 'gym').st === 'now', 'planned end is not a mark');
+  for (const k of dates) {
+    if ([1, 3, 5].includes(dow(k))) sact(k, '12:30', { id: 'finish', arg: 'gym' });
+    const x = sday(k), main = x.blocks.filter(b => !b.over && !b.pend).sort((a, b) => a.s - b.s);
+    expect(main.every((b, i) => b.e > b.s && (i ? b.s === main[i - 1].e : b.s === 0)) && main[main.length - 1].e === 1440, 'continuous day ' + k);
+    expect(new Set(x.blocks.map(b => b.id)).size === x.blocks.length, 'unique ids ' + k);
+    expect(x.blocks.every(b => { const at = m => parse(N.view(b.sMs + m * 60000)); const v = at(0), last = parse(N.view(b.eMs - 60000)); return b.id === 'mealprep' || (v.id === b.id && last.id === b.id && last.curEndMs === b.eMs && v.untilMs > v.at); }), 'every event is active from its first to its last minute ' + k);
+  }
+  N.init(N.defaults(), JSON.stringify(Object.assign(parse(N.pack()), { state: {} })));
+  // Прогноз на завтра збігається з фактичним завтрашнім днем.
+  expect(dates.every(k => JSON.stringify(parse(N.day(next(k, 1), S(k, '22:00'))).blocks.map(b => [b.id, b.s, b.e])) === JSON.stringify(sday(next(k, 1), '00:00').blocks.map(b => [b.id, b.s, b.e]))), 'forecast equals tomorrow');
+  expect(dates.every(k => parse(N.sleep(k)).nextWake === sday(next(k, 1)).edit.wake), 'sleep screen forecast');
+  // Ланцюжок після залу.
+  let q = sday('2027-06-14'); expect(span(q.blocks.find(b => b.id === 'st-lunch')) === '12:40–13:00' && span(q.blocks.find(b => b.id === 'meal-m2')) === '13:00–13:30', 'after gym chain');
+  sact('2027-06-14', '12:50', { id: 'finish', arg: 'gym' }); q = sday('2027-06-14', '12:51'); const late = JSON.stringify(q.blocks.map(b => [b.id, b.s]));
+  expect(span(q.blocks.find(b => b.id === 'gym-home')) === '12:50–12:55' && span(q.blocks.find(b => b.id === 'st-lunch')) === '13:00–13:20' && q.blocks.find(b => b.id === 'meal-m2').s === 800, 'late finish moves the chain');
+  sact('2027-06-14', '12:52', { id: 'finish', arg: 'gym' }); expect(JSON.stringify(sday('2027-06-14', '12:53').blocks.map(b => [b.id, b.s])) === late, 'double tap keeps one finish');
+  const packed = N.pack(), cfg = N.defaults(); N.init(cfg, packed); expect(JSON.stringify(sday('2027-06-14', '12:53').blocks.map(b => [b.id, b.s])) === late, 'finish survives restart');
+  sact('2027-06-14', '12:54', { id: 'undo' }); expect(sday('2027-06-14', '11:30').blocks.find(b => b.id === 'gym').st === 'now', 'undo finish');
+  // Непідтверджене заняття: без сигналу про початок, без впливу на статистику, скасування лише цього дня.
+  N.setPath('confirm.2027-06-17', '{"name":"Свято","what":["spanish"]}'); q = sday('2027-06-17'); const sp = q.blocks.find(b => b.id === 'spanish');
+  expect(sp.ask && !sp.counted && sview('2027-06-17', '16:10').actions.map(a => a.id).join() === 'confirm,decline', 'unconfirmed lesson');
+  const starts = () => parse(N.notifications(S('2027-06-16', '20:00'), 2, 60)).filter(n => n.id === 'daily.2027-06-17.spanish').length; expect(starts() === 0, 'no start alert before confirmation');
+  const mon = parse(N.month(2027, 5)).find(x => x.key === '2027-06-17'); expect(mon.ask && !mon.changed, 'calendar shows the question');
+  N.answer('2027-06-17', 'spanish', 'ok'); expect(starts() === 1 && !parse(N.month(2027, 5)).find(x => x.key === '2027-06-17').ask, 'confirmed lesson alerts');
+  N.answer('2027-06-17', 'spanish', 'skip'); q = sday('2027-06-17'); expect(!q.blocks.some(b => ['spanish', 'sp-prep', 'st-words'].includes(b.id)) && sday('2027-06-15').blocks.some(b => b.id === 'spanish') && starts() === 0, 'cancel removes lesson and its preparation for one day');
+  // Година сну не рухається, кроки вечора діляться без порожніх інтервалів.
+  for (const lead of [15, 30, 45, 60, 120]) { expect(parse(N.setSleep('2027-06-16', 'range', 'lead', String(lead))).ok, 'lead ' + lead); q = sday('2027-06-16'); const pm = q.blocks.filter(b => b.group === 'pm'); expect(pm.length === 4 && pm[0].s === 1410 - lead && pm[3].e === 1410 && pm.every((b, i) => b.e > b.s && (!i || b.s === pm[i - 1].e)) && q.blocks.find(b => b.id === 'sleep').s === 1410, 'evening of ' + lead + ' minutes'); }
+  N.resetSleep('2027-06-16', 'range', 'lead', true);
+  // Області змін: дата, цей період, звичайний тиждень. Скидання однієї години не стирає решти.
+  expect(parse(N.setSleep('2027-06-19', 'date', 'wake', '"10:00"')).ok && sday('2027-06-19').edit.wake === '10:00' && sday('2027-06-20').edit.wake === '09:20', 'one date');
+  expect(parse(N.setSleep('2027-06-16', 'range', 'bed', '"00:00"')).ok && parse(N.sleep('2027-06-16')).sleepMin === 560 && sday('2027-06-16').blocks.every(b => b.e > b.s), 'midnight bedtime');
+  expect(parse(N.setSleep('2027-06-16', 'range', 'bed', '"00:30"')).ok && parse(N.sleep('2027-06-16')).sleepMin === 530 && sday('2027-06-17').blocks[0].cat === 'free', 'bedtime after midnight');
+  expect(parse(N.setSleep('2027-06-16', 'range', 'bed', '"23:59"')).ok && sday('2027-06-16').blocks.find(b => b.id === 'sleep').s === 1439, '23:59 bedtime');
+  expect(!parse(N.setSleep('2027-06-16', 'range', 'bed', '"12:00"')).ok && !parse(N.setSleep('2027-06-16', 'range', 'wake', '"23:59"')).ok, 'impossible hours are rejected');
+  expect(parse(N.setSleep('2027-06-16', 'week', 'wake', '"07:15"')).ok && sday('2027-06-16').edit.wake === '09:20' && sday('2027-07-07').edit.wake !== sday('2027-07-08').edit.wake, 'ordinary week stays separate');
+  let pre = parse(N.resetSleep('2027-06-16', 'range', 'bed', false)); expect(pre.any && pre.from === '23:59' && pre.to === '23:30' && sday('2027-06-16').edit.bed === '23:59', 'reset preview changes nothing');
+  N.resetSleep('2027-06-16', 'range', 'bed', true); expect(sday('2027-06-16').edit.bed === '23:30' && parse(N.cfg()).week.wake['3'] === '07:15' && sday('2027-06-19').edit.wake === '10:00', 'reset of one hour keeps the rest');
+  expect(parse(N.sleep('2027-06-16')).wake === '09:20' && !parse(N.sleep('2027-06-16')).remind, 'planned wake without a reminder');
+  for (const bad of ['5', '{"1":"7 ранку"}']) expect(!parse(N.setPath('week.wake', bad)).ok, 'broken ordinary week is rejected');
+  // Перенесення й скасування однієї справи на майбутню дату.
+  N.setDay('2027-06-22', 'at', '{"id":"meal-m3","t":"20:30"}'); N.setDay('2027-06-22', 'cancel', '{"id":"st-plan","on":true}'); q = sday('2027-06-22'); expect(q.blocks.find(b => b.id === 'meal-m3').s === 1230 && q.blocks.find(b => b.id === 'st-plan').st === 'cancelled' && sday('2027-06-23').blocks.find(b => b.id === 'meal-m3').s === 1200, 'future date edit');
+  N.setDay('2027-06-22', 'plan', 'null'); expect(sday('2027-06-22').blocks.find(b => b.id === 'meal-m3').s === 1200, 'restore day plan');
+  // Режим і найближча зміна.
+  let mo = parse(N.mode(S('2027-06-20', '12:00'))); expect(mo.kind === 'vacation' && mo.nextKey === '2027-06-30' && mo.nextKind === 'college', 'mode and next change');
+  // Другий діапазон із тим самим шаблоном не успадковує разових змін; перетин відхиляється.
+  expect(parse(N.setOff('{"from":"2027-08-02","to":"2027-08-08","name":"Інші","kind":"vacation","tpl":"rest"}')).ok && sday('2027-08-07').edit.wake === '09:20' && sday('2027-08-05').blocks.some(b => b.id === 'spanish'), 'reused template');
+  expect(!parse(N.setOff('{"from":"2027-08-05","to":"2027-08-12","name":"Перетин","kind":"vacation"}')).ok && !parse(N.setOff('{"from":"2027-08-12","to":"2027-08-10","name":"Навпаки"}')).ok, 'overlapping or reversed ranges are rejected');
+  N.setSleep('2027-06-16', 'range', 'wake', '"08:40"'); expect(sday('2027-08-04').edit.wake === '09:20' && sday('2027-06-21').edit.wake === '08:40', 'change of one range stays in it');
+  // Свято всередині канікул зберігає режим.
+  N.setOff('{"from":"2027-08-04","to":"2027-08-04","name":"Свято","kind":"holiday"}'); expect(sday('2027-08-04').info.tpl === 'Вільні дні' && sday('2027-08-04').blocks.some(b => b.id === 'gym'), 'holiday inside a vacation');
+  // Імпорт шаблону поверх ручного запису на дату.
+  N.init(text, null); N.setDay('2027-06-16', 'over', '{"gym":["18:00","19:00"]}'); const upd = parse(text); upd.calendar.off.push({ from, to, name: 'Тест', kind: 'vacation' }); upd.offPlan = { [from]: { tpl: 'rest' } }; N.setPath('week.wake.1', '"07:45"'); upd.week.wake['1'] = '07:00';
+  const imp = parse(N.prepareImport(JSON.stringify(upd), N.pack(), false, '[]')); expect(imp.ok && imp.conflicts.length === 1 && imp.conflicts[0].path === 'week.wake.1' && imp.conflicts[0].mine === '07:45' && imp.conflicts[0].plan === '07:00', 'import reports a conflict');
+  N.init(JSON.stringify(upd), imp.packed); q = sday('2027-06-16'); expect(q.edit.diffs.length === 1 && q.blocks.find(b => b.id === 'gym').s === 1080 && parse(N.cfg()).week.wake['1'] === '07:45', 'manual record wins until settled');
+  N.settle('2027-06-16', 'gym', false); expect(sday('2027-06-16').blocks.find(b => b.id === 'gym').s === 660 && !sday('2027-06-16').edit.diffs.length, 'plan accepted');
+  const twice = N.pack(), again = parse(N.prepareImport(JSON.stringify(upd), twice, false, '[]')); N.init(JSON.stringify(upd), again.packed); expect(N.pack() === twice, 'second import changes nothing');
+  // Горизонт сповіщень: важливе не витісняється їжею.
+  const many = parse(N.notifications(S('2027-06-14', '05:00'), 16, 60)), key = many.filter(n => ['gym', 'spanish', 'leave'].includes(n.cat)); expect(many.length <= 60 && key.some(n => n.at > S('2027-06-28', '00:00')) && new Set(many.map(n => n.id)).size === many.length, 'important alerts reach the end of the range');
+  const hz = parse(N.horizon(S('2027-06-14', '05:00'), 16, 60)); expect(hz.count === many.length && hz.total > hz.count && hz.all < hz.important && hz.important === hz.end, 'notification horizon is reported');
+  // Відбиток віджета: змінюється лише від того, що віджет показує.
+  const sg = () => parse(N.sig(S('2027-06-14', '05:00'))).sig, s0 = sg(); N.shopMark('x', 'have'); N.setPath('care.hair', '["Інше"]'); expect(sg() !== s0, 'today checklist changes the widget'); const s1 = sg(); N.shopMark('y', 'have'); N.setDay('2027-06-26', 'wake', '"10:00"'); expect(sg() === s1, 'shopping and far dates do not reload the widget');
+  // Рік уперед: кожен день будується, підйом і сон додатні, також у дні зміни часу.
+  let ok = true; for (let k = '2026-12-22', i = 0; i < 400; i++, k = next(k, 1)) { const x = parse(N.day(k, date('2026-12-22', '05:00'))), z = parse(N.sleep(k)); if (!x.blocks.length || x.blocks.some(b => !(b.eMs >= b.sMs)) || !(z.sleepMin > 120 && z.sleepMin < 1000)) ok = false; } expect(ok, 'a year of days');
 }

@@ -90,6 +90,14 @@ if (Object.keys(J(N.cfg()).periods || {}).length) {
   for (const m of J(N.month(2027, 1))) check('VMonthDay', m, 'month ' + m.key);
 }
 
+// Канікули з шаблоном: режим, підйом і сон, діапазони, імпорт з розбіжністю.
+{
+  const t = Date.parse('2027-06-14T10:00:00+02:00'), off = J(N.setOff(JSON.stringify({ from: '2027-06-14', to: '2027-06-27', name: 'Тест', kind: 'vacation', tpl: 'rest' }))); check('VResult', off, 'setOff');
+  for (let i = 0; i < 16; i++) { const key = new Date(t + i * 864e5).toISOString().slice(0, 10); check('VSleep', J(N.sleep(key)), 'sleep ' + key); check('VDay', J(N.day(key, t)), 'шаблон ' + key); for (let h = 0; h < 24; h += 2) check('VView', J(N.view(t + i * 864e5 + h * 36e5)), 'шаблон view ' + key + ' ' + h); }
+  check('VMode', J(N.mode(t)), 'mode'); check('VReset', J(N.resetSleep('2027-06-15', 'range', 'bed', false)), 'reset'); check('VHorizon', J(N.horizon(t, 16, 60)), 'horizon'); check('VSig', J(N.sig(t)), 'sig');
+  for (const x of J(N.ranges())) check('VRange', x, 'range'); for (const x of J(N.templates())) check('VTemplate', x, 'template'); check('VResult', J(N.copyTemplate('rest', 'Копія')), 'copy');
+  N.setPath('week.wake.1', '"07:45"'); const u = J(fs.readFileSync(path.join(E, 'defaults.json'), 'utf8')); u.week.wake['1'] = '07:05'; const im = J(N.prepareImport(JSON.stringify(u), N.pack(), false, '[]')); check('VImportPlan', im, 'import'); if (!im.conflicts.length) errors.push('немає розбіжності імпорту');
+}
 const used = Object.keys(structs).length;
 if (process.argv.includes('--fields')) for (const [k, v] of Object.entries(structs)) console.log(k, Object.keys(v).length, Object.keys(v).join(','));
 console.log(JSON.stringify({ structs: used, errors: errors.length, first: errors.slice(0, 15) }));
