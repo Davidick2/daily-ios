@@ -36,7 +36,7 @@ jobs:
 
       - name: Generate the Xcode project
         run: |
-          brew install xcodegen
+          curl -fsSL -o /tmp/xg.zip https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip && unzip -q /tmp/xg.zip -d /tmp/xg && export PATH="/tmp/xg/xcodegen/bin:$PATH"
           xcodegen generate
 
       - name: Build (unsigned)
@@ -81,7 +81,7 @@ jobs:
         run: |
           XC=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
           if [ -n "$XC" ]; then sudo xcode-select -s "$XC"; fi
-          brew install xcodegen
+          curl -fsSL -o /tmp/xg.zip https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip && unzip -q /tmp/xg.zip -d /tmp/xg && export PATH="/tmp/xg/xcodegen/bin:$PATH"
           xcodegen generate
           mkdir -p screenshots
           node tools/visual-fixture.mjs "$PWD/vacation.json" vacation
@@ -172,7 +172,7 @@ jobs:
         run: |
           XC=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
           if [ -n "$XC" ]; then sudo xcode-select -s "$XC"; fi
-          brew install xcodegen
+          curl -fsSL -o /tmp/xg.zip https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip && unzip -q /tmp/xg.zip -d /tmp/xg && export PATH="/tmp/xg/xcodegen/bin:$PATH"
           DEVICE=$(xcrun simctl create Energy "iPhone 17"); xcrun simctl boot "$DEVICE"; xcrun simctl bootstatus "$DEVICE" -b
           (cd new && node tools/visual-fixture.mjs "$OLDPWD/plain.json" plain)
           for v in old new; do
