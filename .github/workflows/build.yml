@@ -5,6 +5,10 @@ on:
   push:
     branches: [main]
 
+concurrency:
+  group: daily-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
@@ -155,6 +159,7 @@ jobs:
           retention-days: 7
 
   energy:
+    needs: build
     # Однаковий сценарій для версії 2.4 і поточної: запуск і 10 хвилин на «Сьогодні» у Release.
     runs-on: macos-26
     timeout-minutes: 60
