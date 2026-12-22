@@ -158,17 +158,17 @@ final class DataStore {
             var revisions = before, ok = true, pulled = false
             // Спочатку розклад, потім відмітки: історія не повинна випередити дані, до яких належить.
             for (name, url) in [("defaults", defaults), ("db", file)] {
-                let localRevision = localRevision(name, url)
+                let mine = localRevision(name, url)
                 let shared = KeychainBridge.revision(name)
-                if let shared, shared == localRevision {
+                if let shared, shared == mine {
                     revisions[name] = shared
-                } else if let shared, shared != before[name] || localRevision == nil {
+                } else if let shared, shared != before[name] || mine == nil {
                     guard let data = KeychainBridge.read(name), KeychainBridge.hash(data) == shared,
                           (try? data.write(to: url, options: .atomic)) != nil else { ok = false; continue }
                     revisions[name] = shared
                     pulled = true
                 } else if let local = try? Data(contentsOf: url) {
-                    if KeychainBridge.write(name, local) { revisions[name] = localRevision } else { ok = false }
+                    if KeychainBridge.write(name, local) { revisions[name] = mine } else { ok = false }
                 }
             }
             if revisions != before { known = revisions }

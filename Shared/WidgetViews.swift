@@ -14,7 +14,8 @@ struct WidgetFocus {
     init(_ v: VView) {
         if v.leaveSoon, let leave = v.leave {
             symbol = "figure.walk"; label = "Скоро виходити"; title = v.leaveT; end = leave
-            caption = v.free ? "до виходу" : "до виходу · зараз " + v.title.prefix(1).lowercased() + v.title.dropFirst()
+            let now = String(v.title.prefix(1)).lowercased() + String(v.title.dropFirst())
+            caption = v.free ? "до виходу" : "до виходу · зараз " + now
         } else {
             symbol = v.symbol; label = v.label; title = v.title
             end = v.isSleep || v.ask ? nil : v.target
