@@ -141,8 +141,11 @@ struct NowPanel: View {
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(spoken(end))
                 if v.curEnd.timeIntervalSince(v.curStart) > 60, v.curEnd > model.now {
-                    ProgressView(timerInterval: v.curStart...v.curEnd, countsDown: false) { EmptyView() } currentValueLabel: { EmptyView() }
-                        .tint(DailyPalette.accent).accessibilityHidden(true)
+                    // Смуга рухається раз на хвилину: безперервна анімація малювала б кадри без потреби.
+                    TimelineView(.everyMinute) { _ in
+                        ProgressView(value: min(1, max(0, DailyClock.now.timeIntervalSince(v.curStart) / v.curEnd.timeIntervalSince(v.curStart))))
+                    }
+                    .tint(DailyPalette.accent).accessibilityHidden(true)
                 }
             }
         }
