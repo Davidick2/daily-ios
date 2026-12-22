@@ -9,8 +9,8 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "2.4"
-    CURRENT_PROJECT_VERSION: "7"
+    MARKETING_VERSION: "3.0"
+    CURRENT_PROJECT_VERSION: "9"
     TARGETED_DEVICE_FAMILY: "1"
     CODE_SIGN_STYLE: Automatic
     DEVELOPMENT_TEAM: ""
@@ -89,13 +89,41 @@ targets:
         PRODUCT_NAME: DailyWidgets
         SKIP_INSTALL: YES
 
+  DailyTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [Tests/Unit]
+    dependencies:
+      - target: Daily
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: ua.daily.app.tests
+        GENERATE_INFOPLIST_FILE: YES
+
+  DailyUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [Tests/UI]
+    dependencies:
+      - target: Daily
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: ua.daily.app.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: Daily
+
 schemes:
   Daily:
     build:
       targets:
         Daily: all
         DailyWidgets: all
+        DailyTests: [test]
+        DailyUITests: [test]
     run:
       config: Debug
+    test:
+      config: Debug
+      targets: [DailyTests, DailyUITests]
     archive:
       config: Release
