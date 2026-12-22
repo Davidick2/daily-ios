@@ -17,7 +17,7 @@ final class DailyUITests: XCTestCase {
     private func shot(_ name: String) {
         let a = XCTAttachment(screenshot: app.screenshot()); a.name = name; a.lifetime = .keepAlways; add(a)
     }
-    private func text(_ s: String) -> XCUIElement { app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", s)).firstMatch }
+    private func text(_ s: String) -> XCUIElement { app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", s)).firstMatch }
     private func reveal(_ e: XCUIElement) {
         for _ in 0..<12 where !(e.exists && e.isHittable) { app.swipeUp(velocity: .slow) }
         XCTAssertTrue(e.exists && e.isHittable, "Не знайдено: \(e)")
@@ -40,7 +40,8 @@ final class DailyUITests: XCTestCase {
         launch()
         shot("today")
         tab("Календар"); for m in ["День", "Тиждень", "Місяць"] { app.segmentedControls.buttons[m].tap(); shot("calendar-" + m) }
-        app.buttons["Вперед"].tap(); app.buttons["Назад"].firstMatch.tap(); app.buttons["Сьогодні"].firstMatch.tap()
+        let bar = app.navigationBars.firstMatch
+        bar.buttons["Вперед"].tap(); bar.buttons["Назад"].tap(); bar.buttons["Сьогодні"].tap()
         tab("Розпорядок"); walk(["Ранок", "Вечір", "Волосся", "Засоби й фото", "Меню тижня", "Рецепти", "Покупки", "Закупи й заготовки", "Тренування", "Іспанська", "Практика", "Коледж", "Збори в коледж", "Транспорт"], root: "Розпорядок")
         tab("Статистика"); shot("stats"); for m in ["30 днів", "Увесь час", "Тиждень"] { app.segmentedControls.buttons[m].tap() }
         tab("Налаштування"); walk(["Підйом і сон", "Канікули та свята", "Практика", "Коледж", "Іспанська", "Тренування", "Закупи й заготовки", "Вдома після коледжу", "Сповіщення", "Віджети й Live Activity", "Дані та копії", "Діагностика"], root: "Налаштування")
@@ -112,6 +113,6 @@ final class DailyUITests: XCTestCase {
 
     func testLaunchTime() {
         launch()
-        measure(metrics: [XCTApplicationLaunchMetric()], options: { let o = XCTMeasureOptions(); o.iterationCount = 3; return o }()) { app.launchArguments = ["--daily-visual-test"]; app.launch() }
+        measure(metrics: [XCTApplicationLaunchMetric()], options: { let o = XCTMeasureOptions(); o.iterationCount = 3; return o }()) { self.app.launchArguments = ["--daily-visual-test"]; self.app.launch() }
     }
 }
