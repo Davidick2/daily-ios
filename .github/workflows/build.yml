@@ -19,6 +19,7 @@ jobs:
         run: |
           TZ=Europe/Madrid node tools/test-native.mjs
           TZ=Europe/Madrid node tools/check-contract.mjs
+          TZ=UTC node tools/test-native.mjs
 
       - name: Select Xcode
         run: |
@@ -67,40 +68,66 @@ jobs:
           path: build.log
           retention-days: 7
 
-      - name: Visual check on iPhone 17 simulator (fictional data)
-        continue-on-error: true
+  simulator:
+    runs-on: macos-26
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare
         run: |
-          DEVICE=$(xcrun simctl list devices available -j | node -e 'let s="";process.stdin.on("data",x=>s+=x);process.stdin.on("end",()=>{const d=Object.values(JSON.parse(s).devices).flat().find(x=>x.isAvailable&&x.name==="iPhone 17");if(d)console.log(d.udid)})')
-          if [ -z "$DEVICE" ]; then echo "iPhone 17 simulator is unavailable"; exit 0; fi
+          XC=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          if [ -n "$XC" ]; then sudo xcode-select -s "$XC"; fi
+          brew install xcodegen
+          xcodegen generate
+          mkdir -p screenshots
+          node tools/visual-fixture.mjs "$PWD/vacation.json" vacation
+          node tools/visual-fixture.mjs "$PWD/period.json" period
+          xcrun simctl list devices available | grep -E "iPhone (17|SE|16e|13 mini)" || true
+          node -e 'const d=Object.values(JSON.parse(require("child_process").execSync("xcrun simctl list devices available -j",{maxBuffer:1e8})).devices).flat().find(x=>x.name==="iPhone 17");console.log("DEVICE="+d.udid)' >> "$GITHUB_ENV"
+      - name: Build for the simulator
+        run: |
           xcrun simctl boot "$DEVICE" || true
           xcrun simctl bootstatus "$DEVICE" -b
           xcodebuild -project Daily.xcodeproj -scheme Daily -configuration Debug -sdk iphonesimulator \
             -destination "platform=iOS Simulator,id=$DEVICE" -derivedDataPath sim-build \
-            CODE_SIGNING_ALLOWED=NO build > sim-build.log 2>&1 || { grep -E "error:|BUILD FAILED" sim-build.log; exit 1; }
-          xcrun simctl install "$DEVICE" sim-build/Build/Products/Debug-iphonesimulator/Daily.app
-          CONTAINER=$(xcrun simctl get_app_container "$DEVICE" ua.daily.app data)
-          mkdir -p "$CONTAINER/Documents/Daily" screenshots
-          node tools/visual-fixture.mjs "$CONTAINER/Documents/Daily/defaults.json"
+            CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual build-for-testing > sim-build.log 2>&1 || { grep -E "error:|FAILED" sim-build.log | sort -u; exit 1; }
+      - name: Screenshots (fictional data)
+        continue-on-error: true
+        run: |
+          APP=sim-build/Build/Products/Debug-iphonesimulator/Daily.app
+          xcrun simctl install "$DEVICE" "$APP"
+          shot() { # назва, профіль, час, аргументи
+            name=$1; fix=$2; clock=$3; shift 3
+            xcrun simctl terminate "$DEVICE" ua.daily.app 2>/dev/null || true
+            SIMCTL_CHILD_DAILY_FIXTURE="$PWD/$fix.json" SIMCTL_CHILD_DAILY_CLOCK="$clock" xcrun simctl launch "$DEVICE" ua.daily.app --daily-visual-test --daily-reset "$@" > /dev/null
+            sleep 3
+            xcrun simctl io "$DEVICE" screenshot "screenshots/$name.png" > /dev/null 2>&1
+          }
           for theme in light dark; do
             xcrun simctl ui "$DEVICE" appearance "$theme"
-            for tab in today calendar routine stats settings; do
-              xcrun simctl terminate "$DEVICE" ua.daily.app || true
-              xcrun simctl launch "$DEVICE" ua.daily.app --daily-visual-test --daily-tab "$tab"
-              sleep 2
-              xcrun simctl io "$DEVICE" screenshot "screenshots/$theme-$tab.png"
-            done
+            for tab in today calendar routine stats settings; do shot "$theme-$tab" vacation 2027-06-16T11:40 --daily-tab "$tab"; done
+            shot "$theme-leave" vacation 2027-06-16T10:20
+            shot "$theme-free" vacation 2027-06-16T16:05
+            shot "$theme-evening" vacation 2027-06-16T22:55
+            shot "$theme-ask" vacation 2027-06-17T15:20
+            shot "$theme-work" period 2027-06-16T12:30
+            for sheet in sleep ranges notify meals work; do shot "$theme-sheet-$sheet" vacation 2027-06-16T11:40 --daily-sheet "$sheet"; done
+            shot "$theme-widget-gym" vacation 2027-06-16T11:40 --daily-sheet widget
+            shot "$theme-widget-leave" vacation 2027-06-16T10:20 --daily-sheet widget
           done
-          node tools/visual-fixture.mjs "$CONTAINER/Documents/Daily/defaults.json" period
-          TODAY=$(TZ=Europe/Madrid date +%F); NEXT=$(TZ=Europe/Madrid date -v+1d +%F)
-          for theme in light dark; do
-            xcrun simctl ui "$DEVICE" appearance "$theme"
-            for sheet in none work "$TODAY" "$NEXT"; do
-              xcrun simctl terminate "$DEVICE" ua.daily.app || true
-              xcrun simctl launch "$DEVICE" ua.daily.app --daily-visual-test --daily-tab today --daily-sheet "$sheet"
-              sleep 4
-              xcrun simctl io "$DEVICE" screenshot "screenshots/period-$theme-$sheet.png"
-            done
-          done
+          xcrun simctl ui "$DEVICE" appearance light
+          xcrun simctl ui "$DEVICE" content_size accessibility-large
+          for tab in today calendar routine stats settings; do shot "big-$tab" vacation 2027-06-16T11:40 --daily-tab "$tab"; done
+          shot big-sheet-sleep vacation 2027-06-16T11:40 --daily-sheet sleep
+          xcrun simctl ui "$DEVICE" content_size large
+          SMALL=$(xcrun simctl create "Compact" "iPhone 16e" 2>/dev/null || true)
+          if [ -n "$SMALL" ]; then
+            MAIN=$DEVICE; DEVICE=$SMALL
+            xcrun simctl boot "$DEVICE"; xcrun simctl bootstatus "$DEVICE" -b; xcrun simctl install "$DEVICE" "$APP"
+            for tab in today calendar routine stats settings; do shot "compact-$tab" vacation 2027-06-16T11:40 --daily-tab "$tab"; done
+            shot compact-sheet-sleep vacation 2027-06-16T11:40 --daily-sheet sleep
+            xcrun simctl shutdown "$DEVICE"; DEVICE=$MAIN
+          fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -108,3 +135,53 @@ jobs:
           path: screenshots/*.png
           if-no-files-found: ignore
           retention-days: 7
+      - name: Unit and UI tests
+        run: |
+          set -o pipefail
+          export TEST_RUNNER_DAILY_FIXTURE="$PWD/vacation.json" TEST_RUNNER_DAILY_CLOCK=2027-06-16T11:40
+          xcodebuild -project Daily.xcodeproj -scheme Daily -configuration Debug \
+            -destination "platform=iOS Simulator,id=$DEVICE" -derivedDataPath sim-build -resultBundlePath tests.xcresult \
+            -parallel-testing-enabled NO CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual test-without-building > tests.log 2>&1 || FAILED=1
+          grep -E "Test Case .*(passed|failed)|error:|DAILY-|measured \[" tests.log | cut -c1-600 || true
+          test -z "$FAILED"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-results
+          path: |
+            tests.log
+            tests.xcresult
+          if-no-files-found: ignore
+          retention-days: 7
+
+  energy:
+    # Однаковий сценарій для версії 2.4 і поточної: запуск і 10 хвилин на «Сьогодні» у Release.
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: new }
+      - uses: actions/checkout@v4
+        with: { path: old, ref: c6b3a03a5d8f8c7bf0674e15cc3ef290783c687b }
+      - name: Compare
+        run: |
+          XC=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          if [ -n "$XC" ]; then sudo xcode-select -s "$XC"; fi
+          brew install xcodegen
+          DEVICE=$(xcrun simctl create Energy "iPhone 17"); xcrun simctl boot "$DEVICE"; xcrun simctl bootstatus "$DEVICE" -b
+          (cd new && node tools/visual-fixture.mjs "$OLDPWD/plain.json" plain)
+          for v in old new; do
+            (cd $v && xcodegen generate > /dev/null && xcodebuild -project Daily.xcodeproj -scheme Daily -configuration Release -sdk iphonesimulator -destination "platform=iOS Simulator,id=$DEVICE" -derivedDataPath b CODE_SIGNING_ALLOWED=NO build > log.txt 2>&1 || { grep error: log.txt; exit 1; })
+          done
+          sleep 60
+          for round in 1 2; do for v in old new; do
+            xcrun simctl uninstall "$DEVICE" ua.daily.app 2>/dev/null || true
+            xcrun simctl install "$DEVICE" $v/b/Build/Products/Release-iphonesimulator/Daily.app
+            C=$(xcrun simctl get_app_container "$DEVICE" ua.daily.app data); mkdir -p "$C/Documents/Daily"; cp plain.json "$C/Documents/Daily/defaults.json"
+            PID=$(xcrun simctl launch "$DEVICE" ua.daily.app --daily-visual-test --daily-perf | awk '{print $2}')
+            sleep 8; echo "ENERGY $v round $round launch: $(ps -o time=,rss= -p $PID)"
+            N=600; if [ $round = 2 ]; then N=300; fi
+            sleep $N; echo "ENERGY $v round $round after $N s: $(ps -o time=,rss= -p $PID)"
+            cat "$C/Documents/perf.txt" 2>/dev/null | sed "s/^/ENERGY $v counters /" ; echo
+            xcrun simctl terminate "$DEVICE" ua.daily.app
+          done; done
