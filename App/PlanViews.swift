@@ -252,11 +252,11 @@ private struct WorkContent: View {
             if !w.via.isEmpty { LabeledContent("Через", value: w.via) }
         }
         Section {
-            ForEach(w.months) { m in LabeledContent(m.name, value: DailyFormat.shifts(m.n) + " · " +DailyFormat.dur(m.min)) }
-            LabeledContent("Усього за планом", value: DailyFormat.shifts(w.planned) + " · " +DailyFormat.dur(w.planMin))
+            ForEach(w.months) { m in LabeledContent(m.name, value: DailyFormat.shifts(m.n) + " · " + DailyFormat.dur(m.min)) }
+            LabeledContent("Усього за планом", value: DailyFormat.shifts(w.planned) + " · " + DailyFormat.dur(w.planMin))
         } header: { Text("План") }
         Section {
-            LabeledContent("Відпрацьовано", value: DailyFormat.shifts(w.done) + " · " +DailyFormat.dur(w.actMin))
+            LabeledContent("Відпрацьовано", value: DailyFormat.shifts(w.done) + " · " + DailyFormat.dur(w.actMin))
             if w.extraMin > 0 { LabeledContent("З них відпрацювання", value: DailyFormat.dur(w.extraMin)) }
             if w.off > 0 { LabeledContent("Скасовано", value: "\(w.off)") }
             if w.unmarked > 0 { LabeledContent("Без відмітки", value: "\(w.unmarked)") }

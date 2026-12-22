@@ -139,13 +139,18 @@ struct NowPanel: View {
                     Spacer(minLength: 0)
                 }
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(v.targetText.prefix(1).uppercased() + v.targetText.dropFirst() + " " + DailyFormat.dur(Int(end.timeIntervalSince(model.now) / 60)))
+                .accessibilityLabel(spoken(end))
                 if v.curEnd.timeIntervalSince(v.curStart) > 60, v.curEnd > model.now {
                     ProgressView(timerInterval: v.curStart...v.curEnd, countsDown: false) { EmptyView() } currentValueLabel: { EmptyView() }
                         .tint(DailyPalette.accent).accessibilityHidden(true)
                 }
             }
         }
+    }
+
+    private func spoken(_ end: Date) -> String {
+        let t = v.targetText, minutes = Int(end.timeIntervalSince(model.now) / 60)
+        return String(t.prefix(1)).uppercased() + String(t.dropFirst()) + " " + DailyFormat.dur(minutes)
     }
 
     @ViewBuilder private var buttons: some View {
