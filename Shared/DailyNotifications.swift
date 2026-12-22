@@ -26,9 +26,13 @@ actor NotificationScheduler {
         }
     }
 
-    /// Плани на 5 днів, до 55 штук (ліміт iOS 64). Лише власні id з префіксом daily., без дублікатів.
+    /// Виходи, заняття й питання плануються на 16 днів, решта заповнює найближчі дні.
+    /// Разом до 60 штук (ліміт iOS — 64). Лише власні id з префіксом daily., без дублікатів.
+    static let days = 16
+    static let limit = 60
     private var syncing = false
     private var needsSync = false
+    private var lastKey = ""
 
     func sync() async {
         if syncing { needsSync = true; return }
@@ -41,10 +45,15 @@ actor NotificationScheduler {
     }
 
     private func syncOnce() async {
-        guard await authorized else { return }
+        guard await authorized else { lastKey = ""; return }
         let engine = Engine.shared
         engine.refreshIfNeeded()
-        let want = engine.hasPersonalData ? engine.notifications(from: Date(), days: 5, max: 55) : []
+        // Черга перебудовується, коли змінилися дані або почався новий день: інакше вона така сама.
+        let key = "\(engine.revision)." + DailyFormat.key(DailyClock.now)
+        guard key != lastKey else { return }
+        lastKey = key
+        DailyPerf.shared.notificationSyncs += 1
+        let want = engine.hasPersonalData ? engine.notifications(from: DailyClock.now, days: Self.days, max: Self.limit) : []
         let wantIds = Set(want.map { $0.id })
         let pending = await center.pendingNotificationRequests().filter { $0.identifier.hasPrefix("daily.") }
         var same = Set<String>()

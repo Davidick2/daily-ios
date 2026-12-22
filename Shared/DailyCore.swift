@@ -8,7 +8,7 @@ import Darwin
 
 enum DailyShared {
     static let defaultGroup = "group.ua.daily.app"
-    static let version = "2.4"
+    static let version = "3.0"
 
     /// Застосунок і віджет усередині нього: у розширенні Bundle.main вказує на .appex.
     static var appBundle: Bundle {
@@ -49,6 +49,19 @@ enum DailyShared {
     }
     /// Застосунок і віджет бачать ті самі дані: через App Group або через спільний Keychain.
     static var isShared: Bool { groupURL != nil || KeychainBridge.group != nil }
+}
+
+/// Поточний час розкладу. У симуляторі його можна задати для знімків і тестів; на iPhone це завжди справжній час.
+enum DailyClock {
+    #if targetEnvironment(simulator)
+    static let offset: TimeInterval = {
+        guard let s = ProcessInfo.processInfo.environment["DAILY_CLOCK"], s.count == 16 else { return 0 }
+        return DailyFormat.date(String(s.prefix(10)), minute: DailyFormat.minutes(String(s.suffix(5)))).timeIntervalSince(Date())
+    }()
+    static var now: Date { Date().addingTimeInterval(offset) }
+    #else
+    static var now: Date { Date() }
+    #endif
 }
 
 // MARK: - Файл даних
@@ -124,6 +137,18 @@ final class DataStore {
         set { try? JSONEncoder().encode(newValue).write(to: dir.appendingPathComponent("bridge.json"), options: .atomic) }
     }
 
+    /// Відбиток файла рахується заново лише тоді, коли файл змінився.
+    private struct Print { var modified: Date; var size: Int; var revision: String }
+    private var prints: [String: Print] = [:]
+    private func localRevision(_ name: String, _ url: URL) -> String? {
+        guard let a = try? FileManager.default.attributesOfItem(atPath: url.path), let m = a[.modificationDate] as? Date, let n = (a[.size] as? NSNumber)?.intValue else { return nil }
+        if let p = prints[name], p.modified == m, p.size == n { return p.revision }
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        let r = KeychainBridge.hash(data)
+        prints[name] = Print(modified: m, size: n, revision: r)
+        return r
+    }
+
     /// Звірити файли цього процесу зі спільною версією. Локальна зміна надсилається,
     /// зміна з іншого процесу (застосунок або віджет) записується сюди.
     @discardableResult func sync() -> Bool {
@@ -133,17 +158,16 @@ final class DataStore {
             var revisions = before, ok = true, pulled = false
             // Спочатку розклад, потім відмітки: історія не повинна випередити дані, до яких належить.
             for (name, url) in [("defaults", defaults), ("db", file)] {
-                let local = try? Data(contentsOf: url)
-                let localRevision = local.map(KeychainBridge.hash)
+                let localRevision = localRevision(name, url)
                 let shared = KeychainBridge.revision(name)
                 if let shared, shared == localRevision {
                     revisions[name] = shared
-                } else if let shared, shared != before[name] || local == nil {
+                } else if let shared, shared != before[name] || localRevision == nil {
                     guard let data = KeychainBridge.read(name), KeychainBridge.hash(data) == shared,
                           (try? data.write(to: url, options: .atomic)) != nil else { ok = false; continue }
                     revisions[name] = shared
                     pulled = true
-                } else if let local {
+                } else if let local = try? Data(contentsOf: url) {
                     if KeychainBridge.write(name, local) { revisions[name] = localRevision } else { ok = false }
                 }
             }
@@ -155,6 +179,7 @@ final class DataStore {
     }
 
     @discardableResult func write(_ s: String) -> Bool {
+        DailyPerf.shared.writes += 1
         let fm = FileManager.default
         if fm.fileExists(atPath: file.path), read(file) != nil {
             try? fm.removeItem(at: backup)
@@ -169,10 +194,25 @@ final class DataStore {
     private func dailySnapshot(_ s: String) {
         let fm = FileManager.default
         try? fm.createDirectory(at: snapshots, withIntermediateDirectories: true)
-        let name = "daily-" + DailyFormat.key(Date()) + ".json"
+        let name = "daily-" + DailyFormat.key(DailyClock.now) + ".json"
+        // Денна копія оновлюється не частіше разу на годину: кожна відмітка й так є в db.json та db.bak.json.
+        let old = (try? fm.attributesOfItem(atPath: snapshots.appendingPathComponent(name).path))?[.modificationDate] as? Date
+        if let old, Date().timeIntervalSince(old) < 3600 { return }
         try? Data(s.utf8).write(to: snapshots.appendingPathComponent(name), options: .atomic)
         let all = ((try? fm.contentsOfDirectory(atPath: snapshots.path)) ?? []).filter { $0.hasPrefix("daily-") }.sorted()
         for old in all.dropLast(14) { try? fm.removeItem(at: snapshots.appendingPathComponent(old)) }
+    }
+
+    /// Повна копія перед імпортом або відновленням. Зберігаються останні десять.
+    @discardableResult func keepBefore(_ s: String) -> Bool {
+        let fm = FileManager.default, f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX"); f.timeZone = DailyFormat.tz; f.dateFormat = "yyyy-MM-dd-HHmmss"
+        try? fm.createDirectory(at: snapshots, withIntermediateDirectories: true)
+        do { try Data(s.utf8).write(to: snapshots.appendingPathComponent("before-import-" + f.string(from: Date()) + ".json"), options: .atomic) } catch { return false }
+        let all = ((try? fm.contentsOfDirectory(at: snapshots, includingPropertiesForKeys: [.creationDateKey])) ?? []).filter { $0.lastPathComponent.hasPrefix("before-import-") }
+            .sorted { ((try? $0.resourceValues(forKeys: [.creationDateKey]))?.creationDate ?? .distantPast) < ((try? $1.resourceValues(forKeys: [.creationDateKey]))?.creationDate ?? .distantPast) }
+        for old in all.dropLast(10) { try? fm.removeItem(at: old) }
+        return true
     }
 
     func snapshotList() -> [URL] {
@@ -216,8 +256,16 @@ enum DailyFormat {
         let f = DateFormatter(); f.locale = uk; f.timeZone = tz; f.dateFormat = "EEEE, d MMMM"
         let s = f.string(from: d); return s.prefix(1).uppercased() + s.dropFirst()
     }
+    static func shortDay(_ d: Date) -> String { let f = DateFormatter(); f.locale = uk; f.timeZone = tz; f.dateFormat = "d MMM"; return f.string(from: d) }
+    static func weekday(_ d: Date) -> String { let f = DateFormatter(); f.locale = uk; f.timeZone = tz; f.dateFormat = "EE"; return f.string(from: d) }
     static func dayMonth(_ d: Date) -> String { let f = DateFormatter(); f.locale = uk; f.timeZone = tz; f.dateFormat = "d MMMM"; return f.string(from: d) }
     static func monthYear(_ d: Date) -> String { let f = DateFormatter(); f.locale = uk; f.timeZone = tz; f.dateFormat = "LLLL yyyy"; let s = f.string(from: d); return s.prefix(1).uppercased() + s.dropFirst() }
+    /// 1 зміна, 2–4 зміни, 5–20 змін, 21 зміна, 23 зміни.
+    static func shifts(_ n: Int) -> String {
+        let d = n % 10, h = n % 100
+        if d == 1 && h != 11 { return "\(n) зміна" }
+        return "\(n) " + ((2...4).contains(d) && !(12...14).contains(h) ? "зміни" : "змін")
+    }
     static func dur(_ minutes: Int) -> String {
         let n = max(0, minutes)
         return n < 60 ? "\(n) хв" : "\(n / 60) год" + (n % 60 > 0 ? " \(n % 60) хв" : "")
@@ -236,7 +284,7 @@ struct VBlock: Codable, Hashable, Identifiable {
     var s: Double; var e: Double; var sMs: Double; var eMs: Double; var st: String; var type: String
     var items: [String]; var gap: Bool; var over: Bool; var group: String; var lesson: Int; var brk: Bool
     var way: String; var steps: [VStep]; var counted: Bool; var meal: String; var planEnd: Double; var moved: Bool; var big: Bool
-    var ask: Bool; var pend: Bool
+    var ask: Bool; var pend: Bool; var soft: Bool; var card: String; var hint: String; var pause: String; var own: Bool
     var chk: [Int]?
 
     var start: Date { DailyFormat.fromMs(sMs) }
@@ -256,7 +304,20 @@ struct VView: Codable, Hashable {
     var note: String; var mode: String; var actions: [VAction]; var link: String; var next: VNext?; var nextMs: Double
     var curStartMs: Double; var curEndMs: Double; var timerMs: Double; var untilMs: Double; var step: Int; var steps: Int
     var up: [VBlock]; var progress: VProgress; var warn: [String]; var cd: String; var cdMs: Double
+    var leaveT: String; var leaveMs: Double; var leaveSoon: Bool; var free: Bool; var ask: Bool; var counted: Bool; var edgeMs: Double
 
+    /// Найближчий вихід із дому за сьогодні.
+    var leave: Date? { leaveMs > at ? DailyFormat.fromMs(leaveMs) : nil }
+    var isSleep: Bool { id == "night" || id == "sleep" }
+    /// Головний відлік екрана й віджета: до виходу, прибуття або кінця справи.
+    var target: Date? {
+        if let c = countdown, c > date0 { return c }
+        return curEnd > date0 ? curEnd : nil
+    }
+    var targetText: String {
+        if cdMs > at { return cd }
+        return isSleep ? "до підйому" : free ? "вільно" : "до кінця"
+    }
     /// Відлік до виходу, прибуття або кінця зміни.
     var countdown: Date? { cdMs > 0 ? DailyFormat.fromMs(cdMs) : nil }
     var date0: Date { DailyFormat.fromMs(at) }
@@ -274,7 +335,7 @@ struct VPlan: Codable, Hashable {
 
 struct VDayInfo: Codable, Hashable {
     var key: String; var dow: Int; var kind: String; var label: String; var college: Bool; var work: Bool; var offDay: Bool; var weekend: Bool
-    var offName: String; var flags: [String]
+    var offName: String; var flags: [String]; var tpl: String
 }
 
 struct VDay: Codable, Hashable {
@@ -289,7 +350,33 @@ struct VAsk: Codable, Hashable, Identifiable { var key: String; var id: String; 
 struct VDayEdit: Codable, Hashable {
     var wake: String; var bed: String; var leave: String; var home: String; var gym: [String]; var spanish: [String]; var work: [String]; var college: [String]
     var period: String; var planned: Bool; var extra: Bool; var done: Bool; var factS: String; var factE: String; var breakSnack: String; var breakLunch: String; var changed: [String]
+    var lead: Int; var short: Bool; var diffs: [VDiff]
 }
+/// Ручний запис дати, що розходиться з шаблоном канікул.
+struct VDiff: Codable, Hashable, Identifiable { var id: String; var title: String; var mine: String; var plan: String }
+
+/// Активний режим і найближча зміна розкладу.
+struct VMode: Codable, Hashable {
+    var id: String; var kind: String; var name: String; var from: String; var to: String; var tpl: String
+    var nextKey: String; var next: String; var nextKind: String; var wake: String
+}
+struct VSleepStep: Codable, Hashable, Identifiable { var id: String; var t: String; var s: String; var e: String; var min: Int }
+/// Підйом і сон вибраної дати: застосовані години та причина кожної.
+struct VSleep: Codable, Hashable {
+    var key: String; var day: String; var mode: String; var tpl: String; var range: String; var rangeFrom: String; var rangeTo: String; var canRange: Bool
+    var wake: String; var wakeWhy: String; var bed: String; var bedWhy: String; var lead: Int; var eve: String; var short: Bool
+    var nextWake: String; var nextWhy: String; var sleepMin: Int; var remind: Bool; var nextRemind: Bool
+    var recommended: String; var leave: String; var woke: String; var changed: [String]; var rangeChanged: [String]; var weekday: String
+    var steps: [VSleepStep]
+}
+struct VReset: Codable, Hashable { var ok: Bool; var err: String; var any: Bool; var from: String; var to: String }
+struct VRange: Codable, Hashable, Identifiable {
+    var from: String; var to: String; var name: String; var kind: String; var tpl: String; var tplName: String; var suggest: String; var changed: Bool
+    var id: String { from + to + name }
+}
+struct VTemplate: Codable, Hashable, Identifiable { var id: String; var name: String; var wake: String; var bed: String; var def: Bool }
+struct VHorizon: Codable, Hashable { var count: Int; var total: Int; var all: String; var important: String; var end: String }
+struct VSig: Codable, Hashable { var sig: String }
 struct VWorkMonth: Codable, Hashable, Identifiable { var name: String; var n: Int; var min: Int; var id: String { name } }
 struct VWorkRow: Codable, Hashable, Identifiable { var key: String; var plan: Int; var act: Int; var s: String; var e: String; var st: String; var extra: Bool; var id: String { key } }
 /// Період практики: план і фактично відпрацьований час окремо.
@@ -301,7 +388,7 @@ struct VWork: Codable, Hashable {
 struct VOwn: Codable, Hashable { var id: String; var name: String; var s: String; var e: String }
 struct VHist: Codable, Hashable { var t: Int; var d: Int; var m: Int; var pct: Int; var gym: String?; var col: String?; var miss: [String] }
 struct VMonthDay: Codable, Hashable, Identifiable {
-    var key: String; var info: VDayInfo; var events: [String]; var own: [VOwn]; var spanish: String; var gym: String; var work: String; var ask: Bool; var college: String; var hist: VHist?
+    var key: String; var info: VDayInfo; var events: [String]; var own: [VOwn]; var spanish: String; var gym: String; var work: String; var ask: Bool; var changed: Bool; var college: String; var hist: VHist?
     var id: String { key }
 }
 
@@ -312,7 +399,9 @@ struct VSeries: Codable, Hashable, Identifiable { var key: String; var pct: Int;
 struct VStats: Codable, Hashable {
     var from: String; var to: String; var days: Int; var total: Int; var done: Int; var missed: Int; var pct: Int
     var streak: Int; var best: Int; var threshold: Int; var gym: VCount; var college: VCollege; var top: [VTop]; var series: [VSeries]
+    var plan: VPair; var fact: VPair
 }
+struct VPair: Codable, Hashable { var gym: Int; var spanish: Int }
 
 struct VNotif: Codable, Hashable { var id: String; var at: Double; var title: String; var body: String; var cat: String; var block: String }
 
@@ -341,8 +430,20 @@ struct VEvent: Codable, Hashable, Identifiable {
     var id: String; var name: String; var date: String; var s: String; var e: String
     var place: String?; var note: String?; var rep: String?; var until: String?; var skip: [String]?
 }
-struct VResult: Codable, Hashable { var ok: Bool?; var err: String?; var msg: String?; var id: String? }
-struct VImportPlan: Codable { var ok: Bool; var err: String?; var packed: String? }
+/// Поле, яке змінили й користувач, і оновлення: діє варіант користувача, доки він не вирішить інакше.
+struct VConflict: Codable, Hashable, Identifiable { var path: String; var title: String; var mine: String; var plan: String; var id: String { path } }
+struct VResult: Codable, Hashable { var ok: Bool?; var err: String?; var msg: String?; var id: String?; var conflicts: [VConflict]? }
+struct VImportPlan: Codable { var ok: Bool; var err: String?; var packed: String?; var conflicts: [VConflict]? }
+
+/// Лічильники роботи: скільки разів Daily звертався до рушія, писав файл і оновлював віджет. Лише для діагностики.
+final class DailyPerf: @unchecked Sendable {
+    static let shared = DailyPerf()
+    let started = Date()
+    var calls = 0, hits = 0, writes = 0, skippedWrites = 0, widgetReloads = 0, activityUpdates = 0, notificationSyncs = 0, launchMs = 0
+    func report(builds: Int) -> String {
+        "calls=\(calls) hits=\(hits) builds=\(builds) writes=\(writes) skippedWrites=\(skippedWrites) widgetReloads=\(widgetReloads) activityUpdates=\(activityUpdates) notificationSyncs=\(notificationSyncs) launchMs=\(launchMs)"
+    }
+}
 
 struct ActionSpec: Codable, Hashable {
     var id: String; var arg: String = ""; var n: Int = 0; var to: Int? = nil; var text: String? = nil
@@ -362,9 +463,21 @@ enum DailySymbols {
 enum DailyPhotos {
     static func image(_ name: String?) -> UIImage? {
         guard let name, !name.isEmpty else { return nil }
-        if let i = UIImage(named: name) { return i }
-        return UIImage(contentsOfFile: DataStore.shared.photos.appendingPathComponent(file(name)).path)
+        if let i = cache.object(forKey: name as NSString) { return i }
+        guard let full = UIImage(contentsOfFile: DataStore.shared.photos.appendingPathComponent(file(name)).path) ?? UIImage(named: name) else { return nil }
+        cache.setObject(full, forKey: name as NSString)
+        return full
     }
+    /// Мініатюра для списків: повне фото 1000+ px у рядку 40 pt марно займає пам'ять.
+    static func thumb(_ name: String?) -> UIImage? {
+        guard let name, !name.isEmpty else { return nil }
+        let key = "thumb." + name as NSString
+        if let i = cache.object(forKey: key) { return i }
+        guard let small = image(name)?.preparingThumbnail(of: CGSize(width: 150, height: 150)) else { return nil }
+        cache.setObject(small, forKey: key)
+        return small
+    }
+    private static let cache: NSCache<NSString, UIImage> = { let c = NSCache<NSString, UIImage>(); c.countLimit = 40; return c }()
     static func file(_ name: String) -> String {
         String(name.filter { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" }) + ".jpg"
     }
@@ -375,7 +488,7 @@ enum DailyPhotos {
         var saved = 0
         for (k, v) in list {
             guard file(k) != ".jpg", let d = Data(base64Encoded: v), UIImage(data: d) != nil else { continue }
-            do { try d.write(to: dir.appendingPathComponent(file(k)), options: .atomic); saved += 1 }
+            do { try d.write(to: dir.appendingPathComponent(file(k)), options: .atomic); cache.removeAllObjects(); saved += 1 }
             catch { continue }
         }
         return saved
@@ -403,8 +516,18 @@ final class Engine {
     private let ctx: JSContext
     private let lock = NSRecursiveLock()
     private var stamp: Date?
-    private(set) var defaultsText = "{}"
+    private(set) var defaultsText = "{}" { didSet { personal = nil } }
+    private var personal: Bool?
     private(set) var loadNote = ""
+    /// Зростає з кожною зміною даних. Пам'ять готових відповідей живе до зміни даних або до найближчої межі справ.
+    private(set) var revision = 0
+    private var memory: [String: Any] = [:]
+    private var memoryUntil = Date.distantPast
+    private var config: [String: Any]?
+    private var savedPack: String?
+    private var widgetSig: String?
+    private static let writers: Set<String> = ["init", "act", "answer", "settle", "setCfg", "setPath", "resetPath", "setSleep", "copyTemplate", "saveEvent", "deleteEvent",
+                                               "setDay", "toggleItem", "setOff", "shopMark", "shopReset", "importText", "importLegacy", "reset"]
 
     private init() {
         ctx = JSContext()
@@ -426,7 +549,15 @@ final class Engine {
         }
     }
 
+    /// Чи імпортовано власний розклад. Файл розбирається один раз, а не під час кожного перемальовування.
     var hasPersonalData: Bool {
+        lock.lock(); defer { lock.unlock() }
+        if let personal { return personal }
+        let found = findPersonalData()
+        personal = found
+        return found
+    }
+    private func findPersonalData() -> Bool {
         guard FileManager.default.fileExists(atPath: DataStore.shared.defaults.path),
               let cfg = (try? JSONSerialization.jsonObject(with: Data(defaultsText.utf8))) as? [String: Any] else { return false }
         return cfg["_fixture"] == nil
@@ -437,6 +568,8 @@ final class Engine {
     @discardableResult
     func call(_ fn: String, _ args: [Any] = []) -> String {
         lock.lock(); defer { lock.unlock() }
+        DailyPerf.shared.calls += 1
+        if Self.writers.contains(fn) { forget() }
         guard let n = ctx.objectForKeyedSubscript("N"), !n.isUndefined, let f = n.objectForKeyedSubscript(fn), !f.isUndefined else {
             return "{\"ok\":false,\"err\":\"Рушій не завантажився\"}"
         }
@@ -450,6 +583,29 @@ final class Engine {
         }
         return r?.toString() ?? "null"
     }
+
+    private func forget() { memory.removeAll(); memoryUntil = .distantPast; config = nil; revision += 1 }
+
+    /// Готова відповідь для екрана. Ключ містить усі аргументи; дату й межу подій враховує memoryUntil.
+    private func remembered<T>(_ key: String, _ make: () -> T) -> T {
+        lock.lock(); defer { lock.unlock() }
+        let now = DailyClock.now
+        if now >= memoryUntil || memoryUntil.timeIntervalSince(now) > 90_000 {
+            memory.removeAll()
+            let v = decode(VView.self, call("view", [DailyFormat.ms(now)]))
+            let midnight = DailyFormat.calendar.dateInterval(of: .day, for: now)?.end ?? now.addingTimeInterval(60)
+            memoryUntil = min(midnight, max(now.addingTimeInterval(1), v.map { DailyFormat.fromMs($0.edgeMs) } ?? now.addingTimeInterval(60)))
+            if let v { memory["view"] = v }
+        }
+        if let raw = memory[key], let ready = raw as? T { DailyPerf.shared.hits += 1; return ready }
+        let fresh = make()
+        memory[key] = fresh
+        return fresh
+    }
+    /// Коли екран «Сьогодні» зміниться наступного разу.
+    var nextEdge: Date { lock.lock(); defer { lock.unlock() }; return memoryUntil }
+    /// Системний час або часовий пояс змінився.
+    func clockChanged() { lock.lock(); defer { lock.unlock() }; memory.removeAll(); memoryUntil = .distantPast }
 
     func decode<T: Decodable>(_ type: T.Type, _ s: String) -> T? {
         guard let d = s.data(using: .utf8) else { return nil }
@@ -482,6 +638,8 @@ final class Engine {
             }
             if let e = r?.err, !e.isEmpty { loadNote = e }
             stamp = store.modified
+            savedPack = r?.ok == true && loadNote.isEmpty ? call("pack") : nil
+            widgetSig = nil
             return true
         }
         if loaded != true { loadNote = "Не вдалося відкрити спільне сховище" }
@@ -500,31 +658,72 @@ final class Engine {
         let success = store.exclusive {
             store.sync()
             guard store.modified == stamp else { load(); return false }
-            let written = store.write(call("pack"))
+            let packed = call("pack")
+            // Нічого не змінилося: файл не переписується.
+            if packed == savedPack, store.modified != nil { DailyPerf.shared.skippedWrites += 1; return true }
+            let written = store.write(packed)
+            savedPack = written ? packed : nil
             if written { store.sync() }
             stamp = store.modified
             return written
         } ?? false
-        if success { WidgetCenter.shared.reloadAllTimelines() }
+        if success { reloadWidgetsIfNeeded() }
         return success
     }
+    /// Віджет перезавантажується лише тоді, коли змінилося те, що він показує: сьогодні або наступні два дні.
+    func reloadWidgetsIfNeeded(force: Bool = false) {
+        lock.lock(); defer { lock.unlock() }
+        let now = decode(VSig.self, call("sig", [DailyFormat.ms(DailyClock.now)]))?.sig
+        guard force || now == nil || now != widgetSig else { return }
+        widgetSig = now
+        DailyPerf.shared.widgetReloads += 1
+        WidgetCenter.shared.reloadAllTimelines()
+    }
+    var builds: Int { Int(call("builds")) ?? 0 }
 
     // MARK: API
 
-    func view(_ d: Date = Date()) -> VView? { decode(VView.self, call("view", [DailyFormat.ms(d)])) }
+    func view(_ d: Date = DailyClock.now) -> VView? { decode(VView.self, call("view", [DailyFormat.ms(d)])) }
+    /// Поточний стан для екрана: той самий, доки не змінилися дані або справа.
+    func now() -> VView? { remembered("view") { view() } }
     func timeline(from d: Date, count: Int) -> [VView] { decode([VView].self, call("timeline", [DailyFormat.ms(d), count])) ?? [] }
-    func day(_ key: String, now: Date = Date()) -> VDay? { decode(VDay.self, call("day", [key, DailyFormat.ms(now)])) }
-    func month(year: Int, month0: Int) -> [VMonthDay] { decode([VMonthDay].self, call("month", [year, month0])) ?? [] }
-    func stats(from: String, to: String, now: Date = Date()) -> VStats? { decode(VStats.self, call("stats", [from, to, DailyFormat.ms(now)])) }
-    func notifications(from d: Date, days: Int = 5, max: Int = 55) -> [VNotif] { decode([VNotif].self, call("notifications", [DailyFormat.ms(d), days, max])) ?? [] }
-    func care() -> VCare? { decode(VCare.self, call("care")) }
-    func meals(dow: Int) -> VMeals? { decode(VMeals.self, call("meals", [dow])) }
-    func dishes() -> [VDish] { decode([VDish].self, call("dishes")) ?? [] }
-    func mealInfo() -> VMealInfo? { decode(VMealInfo.self, call("mealInfo")) }
-    func shop() -> VShop? { decode(VShop.self, call("shop", [DailyFormat.ms(Date())])) }
-    func events() -> [VEvent] { decode([VEvent].self, call("events")) ?? [] }
-    func unconfirmed() -> [String] { decode([String].self, call("unconfirmed")) ?? [] }
+    func day(_ key: String) -> VDay? { remembered("day." + key) { day(key, now: DailyClock.now) } }
+    func day(_ key: String, now: Date) -> VDay? { decode(VDay.self, call("day", [key, DailyFormat.ms(now)])) }
+    func month(year: Int, month0: Int) -> [VMonthDay] { remembered("month.\(year).\(month0)") { decode([VMonthDay].self, call("month", [year, month0])) ?? [] } }
+    func stats(from: String, to: String) -> VStats? { remembered("stats." + from + to) { decode(VStats.self, call("stats", [from, to, DailyFormat.ms(DailyClock.now)])) } }
+    func mode() -> VMode? { remembered("mode") { decode(VMode.self, call("mode", [DailyFormat.ms(DailyClock.now)])) } }
+    func sleep(_ key: String) -> VSleep? { remembered("sleep." + key) { decode(VSleep.self, call("sleep", [key])) } }
+    /// scope: date — лише ця дата, range — ці канікули, week — звичайний тиждень.
+    @discardableResult func setSleep(_ key: String, _ scope: String, _ field: String, _ value: Any) -> VResult? { decode(VResult.self, call("setSleep", [key, scope, field, Engine.json(value)])) }
+    /// Без apply — лише перегляд: що було б скинуто й що стало б.
+    func resetSleep(_ key: String, _ scope: String, _ field: String, apply: Bool) -> VReset? {
+        lock.lock(); defer { lock.unlock() }
+        let r = decode(VReset.self, call("resetSleep", [key, scope, field, apply]))
+        if apply { forget() }
+        return r
+    }
+    func ranges() -> [VRange] { remembered("ranges") { decode([VRange].self, call("ranges")) ?? [] } }
+    func templates() -> [VTemplate] { remembered("templates") { decode([VTemplate].self, call("templates")) ?? [] } }
+    @discardableResult func copyTemplate(_ id: String, name: String) -> VResult? { decode(VResult.self, call("copyTemplate", [id, name])) }
+    @discardableResult func settle(_ key: String, _ id: String, keep: Bool) -> VResult? { decode(VResult.self, call("settle", [key, id, keep])) }
+    func horizon(days: Int, max: Int) -> VHorizon? { decode(VHorizon.self, call("horizon", [DailyFormat.ms(DailyClock.now), days, max])) }
+    func notifications(from d: Date, days: Int, max: Int) -> [VNotif] { decode([VNotif].self, call("notifications", [DailyFormat.ms(d), days, max])) ?? [] }
+    func care() -> VCare? { remembered("care") { decode(VCare.self, call("care")) } }
+    func meals(dow: Int) -> VMeals? { remembered("meals.\(dow)") { decode(VMeals.self, call("meals", [dow])) } }
+    func dishes() -> [VDish] { remembered("dishes") { decode([VDish].self, call("dishes")) ?? [] } }
+    func mealInfo() -> VMealInfo? { remembered("mealInfo") { decode(VMealInfo.self, call("mealInfo")) } }
+    func shop() -> VShop? { remembered("shop") { decode(VShop.self, call("shop", [DailyFormat.ms(DailyClock.now)])) } }
+    func events() -> [VEvent] { remembered("events") { decode([VEvent].self, call("events")) ?? [] } }
+    func unconfirmed() -> [String] { remembered("unconfirmed") { decode([String].self, call("unconfirmed")) ?? [] } }
+    /// Налаштування розбираються один раз на кожну зміну даних.
     func configObject() -> [String: Any] {
+        lock.lock(); defer { lock.unlock() }
+        if let config { return config }
+        let fresh = readConfig()
+        config = fresh
+        return fresh
+    }
+    private func readConfig() -> [String: Any] {
         guard let d = call("cfg").data(using: .utf8), let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { return [:] }
         return o
     }
@@ -539,10 +738,10 @@ final class Engine {
     func int(_ path: String) -> Int { (value(path) as? NSNumber)?.intValue ?? 0 }
     func bool(_ path: String) -> Bool { (value(path) as? NSNumber)?.boolValue ?? false }
 
-    @discardableResult func act(_ a: ActionSpec, at d: Date = Date()) -> String {
+    @discardableResult func act(_ a: ActionSpec, at d: Date = DailyClock.now) -> String {
         decode(VResult.self, call("act", [DailyFormat.ms(d), Engine.encode(a)]))?.msg ?? ""
     }
-    @discardableResult func applyAction(_ a: ActionSpec, at d: Date = Date()) -> String? {
+    @discardableResult func applyAction(_ a: ActionSpec, at d: Date = DailyClock.now) -> String? {
         lock.lock(); defer { lock.unlock() }
         return DataStore.shared.exclusive { () -> String? in
             refreshIfNeeded()
@@ -559,13 +758,20 @@ final class Engine {
         guard let d = call("dayState", [key]).data(using: .utf8), let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { return [:] }
         return o
     }
-    @discardableResult func toggleItem(_ key: String, block: String, index: Int) -> VResult? { decode(VResult.self, call("toggleItem", [key, block, index, DailyFormat.ms(Date())])) }
-    @discardableResult func setOff(from: String, to: String, name: String, remove: Bool = false) -> VResult? {
-        decode(VResult.self, call("setOff", [Engine.json(["from": from, "to": to, "name": name, "kind": "vacation", "remove": remove] as [String: Any])]))
+    @discardableResult func toggleItem(_ key: String, block: String, index: Int) -> VResult? { decode(VResult.self, call("toggleItem", [key, block, index, DailyFormat.ms(DailyClock.now)])) }
+    /// old — попередній вигляд цього ж діапазону під час редагування; tpl == nil лишає прив'язку без змін.
+    @discardableResult func setOff(from: String, to: String, name: String, tpl: String? = nil, old: VRange? = nil, remove: Bool = false) -> VResult? {
+        var x: [String: Any] = ["from": from, "to": to, "name": name, "kind": old?.kind ?? "vacation", "remove": remove]
+        if let tpl { x["tpl"] = tpl }
+        if let old { x["old"] = ["from": old.from, "to": old.to, "name": old.name] }
+        return decode(VResult.self, call("setOff", [Engine.json(x)]))
     }
-    func asks(days: Int = 8) -> [VAsk] { decode([VAsk].self, call("asks", [DailyFormat.ms(Date()), days])) ?? [] }
+    func asks(days: Int = 8) -> [VAsk] { remembered("asks.\(days)") { decode([VAsk].self, call("asks", [DailyFormat.ms(DailyClock.now), days])) ?? [] } }
     @discardableResult func answer(_ a: VAsk, _ choice: String, _ s: String, _ e: String) -> VResult? { decode(VResult.self, call("answer", [a.key, a.id, choice, s, e])) }
-    func work(_ id: String? = nil) -> VWork? { decode(VWork?.self, call("work", [DailyFormat.ms(Date()), id ?? ""])) ?? nil }
+    func work(_ id: String? = nil) -> VWork? {
+        let list: [VWork] = remembered("work." + (id ?? "")) { [decode(VWork?.self, call("work", [DailyFormat.ms(DailyClock.now), id ?? ""])) ?? nil].compactMap { $0 } }
+        return list.first
+    }
     func shopMark(_ id: String, _ field: String) { call("shopMark", [id, field]) }
     func shopReset() { call("shopReset") }
     func importText(_ s: String) -> VResult? {
@@ -584,6 +790,7 @@ final class Engine {
                 let previousDefaults = defaultsText
                 let previousFile = store.read(store.defaults)
                 var packed = previousPack
+                var conflicts: [VConflict] = []
                 if type == "daily.fullbackup" {
                     guard let backup = o["backup"] as? [String: Any], backup["type"] as? String == "daily.backup" else {
                         return VResult(ok: false, err: "Повна копія не містить історії")
@@ -596,19 +803,20 @@ final class Engine {
                         return VResult(ok: false, err: plan?.err ?? "Не вдалося підготувати імпорт")
                     }
                     packed = migrated
+                    conflicts = plan.conflicts ?? []
                 }
                 let migration = decode(VResult.self, call("checkImport", [text, packed]))
                 guard migration?.ok == true else { return migration ?? VResult(ok: false, err: "Не вдалося перевірити збережені зміни") }
                 do {
-                    try FileManager.default.createDirectory(at: store.snapshots, withIntermediateDirectories: true)
-                    let before = store.snapshots.appendingPathComponent("before-import-" + UUID().uuidString + ".json")
-                    try Data(exportText().utf8).write(to: before, options: .atomic)
+                    guard store.keepBefore(exportText()) else { return VResult(ok: false, err: "Не вдалося зробити копію перед імпортом") }
                     try Data(text.utf8).write(to: store.defaults, options: .atomic)
                 } catch {
                     return VResult(ok: false, err: "Не вдалося зберегти файл даних")
                 }
                 defaultsText = text
                 let r = decode(VResult.self, call("init", [defaultsText, packed]))
+                // Новий розклад записано окремим файлом: відмітки зберігаються завжди, навіть якщо вони не змінилися.
+                savedPack = nil; widgetSig = nil
                 guard r?.ok == true, save() else {
                     if let previousFile { try? Data(previousFile.utf8).write(to: store.defaults, options: .atomic) }
                     else { try? FileManager.default.removeItem(at: store.defaults) }
@@ -617,8 +825,8 @@ final class Engine {
                     return VResult(ok: false, err: "Не вдалося зберегти імпортовані дані")
                 }
                 let photos = o["photos"] as? [String: String] ?? [:]
-                if DailyPhotos.save(photos) < photos.count { return VResult(ok: true, msg: "Дані імпортовано, деякі фото не збережено") }
-                return VResult(ok: true, msg: "Дані Daily імпортовано")
+                if DailyPhotos.save(photos) < photos.count { return VResult(ok: true, msg: "Дані імпортовано, деякі фото не збережено", conflicts: conflicts) }
+                return VResult(ok: true, msg: "Дані Daily імпортовано", conflicts: conflicts)
             }
             // Legacy Scriptable history files intentionally keep the current confirmed native schedule.
             var function = "importText"
@@ -632,6 +840,11 @@ final class Engine {
             return result
         } ?? nil
     }
+    /// Відновити автоматичну копію. Поточний стан спершу теж стає копією.
+    func restore(_ s: String) -> VResult? {
+        guard DataStore.shared.keepBefore(exportText()) else { return VResult(ok: false, err: "Не вдалося зберегти поточний стан") }
+        return importText(s)
+    }
     func exportText() -> String {
         lock.lock(); defer { lock.unlock() }
         let packed = call("pack")
@@ -640,6 +853,16 @@ final class Engine {
               let backup = try? JSONSerialization.jsonObject(with: Data(packed.utf8)) else { return packed }
         return Engine.json(["type": "daily.fullbackup", "version": DailyShared.version, "cfg": cfg, "backup": backup, "photos": DailyPhotos.export()] as [String: Any])
     }
-    func resetAll() { call("reset") }
-    func record() { call("record", [DailyFormat.ms(Date())]) }
+    func resetAll() { call("reset"); savedPack = nil }
+    /// Підсумок дня для статистики. Розклад від нього не змінюється, тож черга нагадувань лишається.
+    func record() {
+        lock.lock(); defer { lock.unlock() }
+        call("record", [DailyFormat.ms(DailyClock.now)])
+        memory.removeAll(); memoryUntil = .distantPast
+    }
+}
+
+extension Notification.Name {
+    /// Дані змінила кнопка віджета, Live Activity або сповіщення, поки застосунок відкритий.
+    static let dailyChanged = Notification.Name("daily.changed")
 }
