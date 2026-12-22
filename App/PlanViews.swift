@@ -5,17 +5,13 @@ import SwiftUI
 extension AppModel {
     /// Правка лише однієї дати: шаблон тижня й період не змінюються.
     func setDay(_ key: String, _ field: String, _ value: Any, _ message: String? = nil) {
-        let r = engine.setDay(key, field, value)
-        if r?.ok == false { show(r?.err ?? "Не збережено"); tick += 1; return }
-        changed(message)
+        finish(engine.setDay(key, field, value), message)
     }
     func flag(_ key: String, _ flag: String, _ on: Bool) {
         setDay(key, "flag", ["f": flag, "on": on] as [String: Any])
     }
     func answer(_ a: VAsk, _ choice: String, _ s: String = "", _ e: String = "") {
-        let r = engine.answer(a, choice, s, e)
-        if r?.ok == false { show(r?.err ?? "Не збережено"); return }
-        changed(r?.msg)
+        finish(engine.answer(a, choice, s, e))
     }
 }
 
@@ -51,29 +47,27 @@ struct AskCard: View {
         let work = a.id == "work"
         VStack(alignment: .leading, spacing: 10) {
             Label(showDate ? "Уточнити · " + DailyFormat.dayMonth(DailyFormat.date(a.key)) : "Уточнити", systemImage: "questionmark.circle")
-                .font(.caption.weight(.semibold)).foregroundStyle(DailyPalette.accent)
-            Text(a.title).font(.headline)
+                .font(.subheadline.weight(.semibold)).foregroundStyle(DailyPalette.accent)
+            Text(a.title + (a.s.isEmpty ? "" : ", " + a.s + "–" + a.e)).font(.headline)
             Text(a.text).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if custom {
                 PairPickers(pair: pair) { pair = $0 }
-                Button("Зберегти для цього дня") { model.answer(a, "time", pair[0], pair[1]); custom = false }.buttonStyle(DailyPrimaryButtonStyle())
+                Button { model.answer(a, "time", pair[0], pair[1]); custom = false } label: { Text("Зберегти для цього дня").frame(maxWidth: .infinity) }.buttonStyle(DailyPrimaryButtonStyle())
             } else {
-                HStack(spacing: 8) {
-                    if a.kind == "time" {
-                        Button(a.s + "–" + a.e) { model.answer(a, "time", a.s, a.e) }
-                    } else {
-                        Button(work ? "Зміна є" : "Підтвердити") { model.answer(a, "ok") }
-                    }
-                    Button("Інший час") { pair = [a.s, a.e]; custom = true }
-                    Button(work ? "Вихідний" : "Пропустити", role: .destructive) { model.answer(a, "skip") }
+                Button { if a.kind == "time" { model.answer(a, "time", a.s, a.e) } else { model.answer(a, "ok") } } label: {
+                    Text(a.kind == "time" ? a.s + "–" + a.e : work ? "Зміна є" : "Підтвердити").frame(maxWidth: .infinity)
                 }
-                .font(.subheadline).buttonStyle(.bordered).lineLimit(1).minimumScaleFactor(0.8)
+                .buttonStyle(DailyPrimaryButtonStyle())
+                HStack(spacing: 8) {
+                    Button { pair = [a.s, a.e]; custom = true } label: { Text("Змінити час").frame(maxWidth: .infinity) }
+                    Button { model.answer(a, "skip") } label: { Text(work ? "Вихідний" : "Пропустити").frame(maxWidth: .infinity) }
+                }
+                .buttonStyle(DailySecondaryButtonStyle())
             }
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .overlay { RoundedRectangle(cornerRadius: 20).strokeBorder(DailyPalette.accent.opacity(0.24), lineWidth: 1) }
+        .background(DailyPalette.surface, in: RoundedRectangle(cornerRadius: DailySpace.radius, style: .continuous))
     }
 }
 
@@ -101,14 +95,21 @@ struct DayEditor: View {
         let e = d.edit
         Section {
             LabeledContent("Режим дня", value: d.info.label)
-            ForEach(d.asks) { AskCard(a: $0, showDate: false).listRowInsets(EdgeInsets()) }
+            if !d.info.tpl.isEmpty { LabeledContent("Шаблон", value: d.info.tpl) }
         } footer: { Text("Зміни діють лише на цю дату. Інші дні лишаються без змін.") }
+        ForEach(d.asks) { a in
+            Section { AskCard(a: a, showDate: false).listRowInsets(EdgeInsets()).listRowBackground(Color.clear) }
+        }
+        ForEach(e.diffs) { x in
+            Section { DiffCard(key: key, diff: x).listRowInsets(EdgeInsets()).listRowBackground(Color.clear) }
+        }
         Section("Підйом і сон") {
             DatePicker("Підйом", selection: timeBinding({ e.wake }, { model.setDay(key, "wake", $0) }), displayedComponents: .hourAndMinute)
             DatePicker("Сон", selection: timeBinding({ e.bed }, { over("bed", $0) }), displayedComponents: .hourAndMinute)
             if !e.leave.isEmpty {
                 DatePicker("Вихід із дому", selection: timeBinding({ e.leave }, { over("leave", $0) }), displayedComponents: .hourAndMinute)
             }
+            NavigationLink("Чому такі години") { SleepScreen(start: key) }
         }
         WorkDaySection(key: key, d: d)
         SessionDaySection(key: key, id: "spanish", flag: "noSpanish", title: "Іспанська", pair: e.spanish, off: d.info.flags.contains("noSpanish"), fallback: ["18:00", "19:00"])
@@ -211,7 +212,7 @@ struct WorkSummaryCard: View {
                 HStack(spacing: 14) {
                     ProgressRing(value: w.planMin > 0 ? Double(w.actMin) / Double(w.planMin) : 0, line: 6).frame(width: 44, height: 44)
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(w.over ? "Підсумок практики" : w.name).font(.subheadline.weight(.semibold))
+                        Text(w.over ? "Підсумок практики" : "Практика · " + w.name).font(.subheadline.weight(.semibold)).multilineTextAlignment(.leading)
                         Text("Відпрацьовано " + DailyFormat.dur(w.actMin) + " із " + DailyFormat.dur(w.planMin)).font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
                         Text("Змін: \(w.done) із \(w.planned)" + (w.unmarked > 0 ? " · без відмітки \(w.unmarked)" : "")).font(.caption).foregroundStyle(.secondary)
                     }
@@ -251,11 +252,11 @@ private struct WorkContent: View {
             if !w.via.isEmpty { LabeledContent("Через", value: w.via) }
         }
         Section {
-            ForEach(w.months) { m in LabeledContent(m.name, value: "\(m.n) змін · " + DailyFormat.dur(m.min)) }
-            LabeledContent("Усього за планом", value: "\(w.planned) змін · " + DailyFormat.dur(w.planMin))
+            ForEach(w.months) { m in LabeledContent(m.name, value: DailyFormat.shifts(m.n) + " · " +DailyFormat.dur(m.min)) }
+            LabeledContent("Усього за планом", value: DailyFormat.shifts(w.planned) + " · " +DailyFormat.dur(w.planMin))
         } header: { Text("План") }
         Section {
-            LabeledContent("Відпрацьовано", value: "\(w.done) змін · " + DailyFormat.dur(w.actMin))
+            LabeledContent("Відпрацьовано", value: DailyFormat.shifts(w.done) + " · " +DailyFormat.dur(w.actMin))
             if w.extraMin > 0 { LabeledContent("З них відпрацювання", value: DailyFormat.dur(w.extraMin)) }
             if w.off > 0 { LabeledContent("Скасовано", value: "\(w.off)") }
             if w.unmarked > 0 { LabeledContent("Без відмітки", value: "\(w.unmarked)") }
@@ -413,20 +414,3 @@ struct ChoresEditor: View {
         model.set(base, c)
     }
 }
-
-#if targetEnvironment(simulator)
-/// Лише для знімків у симуляторі: --daily-sheet work або --daily-sheet YYYY-MM-DD.
-struct VisualTestSheet: ViewModifier {
-    @State private var sheet: IdString?
-    func body(content: Content) -> some View {
-        content
-            .task {
-                let a = ProcessInfo.processInfo.arguments
-                if let i = a.firstIndex(of: "--daily-sheet"), a.indices.contains(i + 1), a[i + 1] != "none" { sheet = IdString(id: a[i + 1]) }
-            }
-            .sheet(item: $sheet) { x in
-                if x.id == "work" { NavigationStack { WorkView() } } else { DayEditor(key: x.id) }
-            }
-    }
-}
-#endif

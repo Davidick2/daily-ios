@@ -4,76 +4,135 @@ import WidgetKit
 
 struct SettingsScreen: View {
     @EnvironmentObject var model: AppModel
-    @State private var exporting = false
-    @State private var importing = false
-    @State private var confirmReset = false
-    @State private var exportDoc = JSONDoc(text: "")
 
     var body: some View {
+        let _ = model.tick
         NavigationStack {
-            let _ = model.tick
             Form {
-                Section {
-                    Label(model.engine.hasPersonalData ? "Персональний розклад активний" : "Потрібен персональний розклад", systemImage: model.engine.hasPersonalData ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
-                        .foregroundStyle(model.engine.hasPersonalData ? DailyPalette.accent : .orange)
-                    Button { importing = true } label: { Label("Імпортувати особисті дані", systemImage: "square.and.arrow.down") }
-                    Button { exportDoc = JSONDoc(text: model.engine.exportText()); exporting = true } label: { Label("Експорт резервної копії (JSON)", systemImage: "square.and.arrow.up") }
-                } header: { Text("Мій профіль") } footer: {
-                    if !model.engine.hasPersonalData { Text("Поки дані не імпортовано, персональні сповіщення та віджет вимкнені.") }
-                }
                 if model.engine.hasPersonalData {
-                Section("Розклад") {
-                    NavigationLink { WakeSleepEditor() } label: { Label("Підйом і сон", systemImage: "alarm") }
-                    NavigationLink { SessionsView(kind: "spanish") } label: { Label("Іспанська", systemImage: "character.book.closed") }
-                    NavigationLink { SessionsView(kind: "gym") } label: { Label("Тренування", systemImage: "dumbbell") }
-                    if model.engine.work() != nil { NavigationLink { WorkView() } label: { Label("Практика", systemImage: "briefcase") } }
-                    NavigationLink { ChoresEditor() } label: { Label("Закупи й заготовки", systemImage: "cart") }
-                    NavigationLink { HomeByEditor() } label: { Label("Вдома після коледжу", systemImage: "house") }
-                    NavigationLink { CollegeView() } label: { Label("Розклад коледжу", systemImage: "graduationcap") }
-                    NavigationLink { VacationList() } label: { Label("Канікули та свята", systemImage: "sun.max") }
+                    if let m = model.engine.mode() { Section { ModeSummary(m: m) } }
+                    Section("Розклад") {
+                        NavigationLink { SleepScreen(start: model.todayKey) } label: { RowLabel(title: "Підйом і сон", symbol: "alarm", note: sleepNote) }
+                        NavigationLink { RangesScreen() } label: { RowLabel(title: "Канікули та свята", symbol: "sun.max", note: rangeNote) }
+                        if let w = model.engine.work() { NavigationLink { WorkView() } label: { RowLabel(title: "Практика", symbol: "briefcase", note: DailyModeText.range(w.from, w.to)) } }
+                        NavigationLink { CollegeView() } label: { RowLabel(title: "Коледж", symbol: "graduationcap") }
+                        NavigationLink { SessionsView(kind: "spanish") } label: { RowLabel(title: "Іспанська", symbol: "character.book.closed") }
+                        NavigationLink { SessionsView(kind: "gym") } label: { RowLabel(title: "Тренування", symbol: "dumbbell") }
+                        NavigationLink { ChoresEditor() } label: { RowLabel(title: "Закупи й заготовки", symbol: "cart") }
+                        NavigationLink { HomeByEditor() } label: { RowLabel(title: "Вдома після коледжу", symbol: "house") }
+                    }
+                } else {
+                    Section { Text("Імпортуй свій розклад, щоб увімкнути календар, нагадування та віджети.").foregroundStyle(.secondary); ImportButton() }
                 }
-                }
-                Section("Нагадування") {
-                    NavigationLink { NotificationSettings() } label: { Label("Сповіщення", systemImage: "bell") }
-                }
-                Section("Вигляд") {
+                Section("Нагадування й вигляд") {
+                    NavigationLink { NotificationSettings() } label: { RowLabel(title: "Сповіщення", symbol: "bell", note: model.engine.bool("notify.on") ? "" : "вимкнено") }
+                    NavigationLink { WidgetSettings() } label: { RowLabel(title: "Віджети й Live Activity", symbol: "square.grid.2x2") }
                     Picker(selection: Binding(get: { model.engine.string("app.theme").isEmpty ? "system" : model.engine.string("app.theme") }, set: { model.set("app.theme", $0) })) {
-                        Text("Системна").tag("system"); Text("Світла").tag("light"); Text("Темна").tag("dark")
-                    } label: { Label("Тема", systemImage: "circle.lefthalf.filled") }
-                    NavigationLink { WidgetSettings() } label: { Label("Віджети", systemImage: "square.grid.2x2") }
+                        Text("Як у системі").tag("system"); Text("Світла").tag("light"); Text("Темна").tag("dark")
+                    } label: { RowLabel(title: "Тема", symbol: "circle.lefthalf.filled") }
                 }
                 Section {
-                    NavigationLink { SigningDiagnosticsView() } label: { Label("Підпис і спільне сховище", systemImage: "checkmark.shield") }
-                    NavigationLink { SnapshotsView() } label: { Label("Автоматичні копії", systemImage: "clock.arrow.circlepath") }
-                } header: { Text("Дані") } footer: {
-                    Text(DailyShared.isShared ? "Дані зберігаються лише на цьому iPhone, спільно для застосунку та віджетів. Автокопія — щодня, 14 днів." : "Спільне сховище недоступне: перевір підпис застосунку й віджета.")
-                }
-                Section("Не підтверджено") {
-                    ForEach(model.engine.unconfirmed(), id: \.self) { Text($0).font(.footnote) }
-                }
-                Section {
-                    LabeledContent("Версія", value: "Daily " + DailyShared.version + " (" + (Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "") + ")")
-                    LabeledContent("Часовий пояс", value: DailyFormat.tz.identifier)
-                    Text("Працює без інтернету. Без аналітики, реклами, підписок і серверів.").font(.footnote).foregroundStyle(.secondary)
-                    if !model.engine.loadNote.isEmpty { Text(model.engine.loadNote).font(.footnote) }
-                    Button("Скинути всі дані", role: .destructive) { confirmReset = true }
+                    NavigationLink { DataScreen() } label: { RowLabel(title: "Дані та копії", symbol: "externaldrive") }
+                    NavigationLink { DiagnosticsScreen() } label: { RowLabel(title: "Діагностика", symbol: "stethoscope", note: model.engine.loadNote) }
+                } footer: {
+                    Text("Daily \(DailyShared.version) (\(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "")). Працює без інтернету, без аналітики й реклами.")
                 }
             }
             .navigationTitle("Налаштування")
-            .fileExporter(isPresented: $exporting, document: exportDoc, contentType: .json, defaultFilename: "Daily-backup-" + model.todayKey) { r in
-                if case .success = r { model.show("Копію збережено") }
-            }
-            .fileImporter(isPresented: $importing, allowedContentTypes: [.json, .plainText, .javaScript, .data]) { r in
+            .navigationBarTitleDisplayMode(.large)
+        }
+    }
+
+    private var sleepNote: String { model.engine.sleep(model.todayKey).map { "Сьогодні сон о \($0.bed), завтра підйом о \($0.nextWake)" } ?? "" }
+    private var rangeNote: String {
+        guard let r = model.engine.ranges().first(where: { $0.to >= model.todayKey }) else { return "" }
+        return r.name + ", " + DailyModeText.range(r.from, r.to)
+    }
+}
+
+/// Активний режим, його дати й найближча зміна розкладу.
+struct ModeSummary: View {
+    let m: VMode
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Label("Активний режим", systemImage: DailyModeText.symbol(m.kind)).font(.subheadline.weight(.semibold)).foregroundStyle(DailyPalette.accent)
+            Text(m.name).font(.title3.weight(.bold))
+            let r = DailyModeText.range(m.from, m.to)
+            if !r.isEmpty { Text(r + (m.tpl.isEmpty ? "" : " · шаблон «" + m.tpl + "»")).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary) }
+            if !m.nextKey.isEmpty { Text(DailyModeText.next(m)).font(.subheadline.monospacedDigit()).padding(.top, 4); Text("Режим перемкнеться сам о 00:00.").font(.footnote).foregroundStyle(.secondary) }
+        }
+        .padding(.vertical, 6)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Імпорт файлу Daily: перевірка, резервна копія, розбіжності з власними змінами.
+struct ImportButton: View {
+    @EnvironmentObject var model: AppModel
+    @State private var importing = false
+    @State private var error: String?
+    var body: some View {
+        Button { importing = true } label: { RowLabel(title: "Імпортувати файл Daily", symbol: "square.and.arrow.down") }
+            .fileImporter(isPresented: $importing, allowedContentTypes: [.json, .plainText, .data]) { r in
                 guard case .success(let url) = r else { return }
                 let ok = url.startAccessingSecurityScopedResource(); defer { if ok { url.stopAccessingSecurityScopedResource() } }
-                guard let d = try? Data(contentsOf: url), let s = String(data: d, encoding: .utf8) else { model.show("Не вдалося прочитати файл"); return }
+                guard let d = try? Data(contentsOf: url), let s = String(data: d, encoding: .utf8) else { error = "Файл не вдалося прочитати."; return }
                 let res = model.engine.importText(s)
-                if res?.ok == true { model.changed(res?.msg ?? "Імпортовано", persist: false) } else { model.show(res?.err ?? "Не імпортовано") }
+                if res?.ok == true { model.changed(res?.msg ?? "Імпортовано", persist: false); model.conflicts = res?.conflicts ?? [] }
+                else { error = res?.err ?? "Файл не схожий на дані Daily." }
             }
-            .confirmationDialog("Скинути всі дані? Відмітки, історія і твої зміни зникнуть. Перед цим зроби експорт.", isPresented: $confirmReset, titleVisibility: .visible) {
-                Button("Скинути", role: .destructive) { model.engine.resetAll(); model.changed("Дані скинуто") }
-            }
+            .alert("Дані не імпортовано", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } }), presenting: error) { _ in Button("Зрозуміло", role: .cancel) {} } message: { Text($0 + " Попередні дані залишилися без змін.") }
+    }
+}
+
+struct DataScreen: View {
+    @EnvironmentObject var model: AppModel
+    @State private var exporting = false
+    @State private var confirmReset = false
+    @State private var exportDoc = JSONDoc(text: "")
+    var body: some View {
+        let _ = model.tick
+        Form {
+            Section {
+                ImportButton()
+                Button { exportDoc = JSONDoc(text: model.engine.exportText()); exporting = true } label: { RowLabel(title: "Експорт повної копії", symbol: "square.and.arrow.up") }
+                NavigationLink { SnapshotsView() } label: { RowLabel(title: "Автоматичні копії", symbol: "clock.arrow.circlepath") }
+            } footer: { Text("Перед імпортом Daily сам робить копію. Оновлення розкладу зберігає відмітки, фото, покупки й твої зміни.") }
+            let unconfirmed = model.engine.unconfirmed()
+            if !unconfirmed.isEmpty { Section("Потребує підтвердження") { ForEach(unconfirmed, id: \.self) { Text($0).font(.footnote) } } }
+            Section { Button("Скинути всі дані", role: .destructive) { confirmReset = true } } footer: { Text("Відмітки, історія й твої зміни зникнуть. Імпортований розклад залишиться.") }
         }
+        .navigationTitle("Дані та копії").navigationBarTitleDisplayMode(.inline)
+        .fileExporter(isPresented: $exporting, document: exportDoc, contentType: .json, defaultFilename: "Daily-backup-" + model.todayKey) { r in
+            if case .success = r { model.show("Копію збережено") }
+        }
+        .confirmationDialog("Скинути відмітки, історію та зміни? Перед цим зроби експорт.", isPresented: $confirmReset, titleVisibility: .visible) {
+            Button("Скинути", role: .destructive) { model.engine.resetAll(); model.changed("Дані скинуто") }
+        }
+    }
+}
+
+struct DiagnosticsScreen: View {
+    @EnvironmentObject var model: AppModel
+    var body: some View {
+        let _ = model.tick, p = DailyPerf.shared
+        Form {
+            Section("Стан") {
+                LabeledContent("Спільне сховище", value: DailyShared.isShared ? "доступне" : "недоступне")
+                LabeledContent("Часовий пояс", value: DailyFormat.tz.identifier)
+                if !model.engine.loadNote.isEmpty { Text(model.engine.loadNote).font(.footnote) }
+                NavigationLink("Підпис і сховище") { SigningDiagnosticsView() }
+            }
+            Section {
+                LabeledContent("Запуск до готового екрана", value: "\(p.launchMs) мс")
+                LabeledContent("Побудов дня", value: "\(model.engine.builds)")
+                LabeledContent("Звернень до рушія", value: "\(p.calls)")
+                LabeledContent("Готових відповідей із пам'яті", value: "\(p.hits)")
+                LabeledContent("Записів файла", value: "\(p.writes)")
+                LabeledContent("Оновлень віджетів", value: "\(p.widgetReloads)")
+            } header: { Text("Робота з моменту запуску") } footer: { Text("Лічильники живуть лише в пам'яті й нікуди не надсилаються.") }
+        }
+        .navigationTitle("Діагностика").navigationBarTitleDisplayMode(.inline)
     }
 }
 
@@ -100,67 +159,6 @@ struct JSONDoc: FileDocument {
     func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper { FileWrapper(regularFileWithContents: Data(text.utf8)) }
 }
 
-struct WakeSleepEditor: View {
-    @EnvironmentObject var model: AppModel
-    let order = ["1", "2", "3", "4", "5", "6", "0", "off"]
-    var body: some View {
-        let _ = model.tick
-        Form {
-            Section {
-                ForEach(order, id: \.self) { k in
-                    let name = k == "off" ? "Канікули та свята" : weekdayNames[Int(k) ?? 0]
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(name).font(.subheadline.weight(.semibold))
-                        DatePicker("Підйом", selection: timeBinding({ model.engine.string("week.wake." + k) }, { model.set("week.wake." + k, $0) }), displayedComponents: .hourAndMinute)
-                        DatePicker("Сон", selection: timeBinding({ model.engine.string("week.bed." + k) }, { model.set("week.bed." + k, $0) }), displayedComponents: .hourAndMinute)
-                    }
-                }
-            } footer: { Text("У навчальні дні Daily може зсунути підйом під автобус. Понеділок тримає заданий час.") }
-            Section {
-                Stepper("Ранкова рутина: \(model.engine.int("week.routineMin")) хв", value: Binding(get: { model.engine.int("week.routineMin") }, set: { model.set("week.routineMin", $0) }), in: 15...90, step: 5)
-                Stepper("Вечірня підготовка: \(model.engine.int("week.eveningLead")) хв", value: Binding(get: { model.engine.int("week.eveningLead") }, set: { model.set("week.eveningLead", $0) }), in: 15...120, step: 5)
-            }
-            Section("Миття голови") {
-                let days = (model.engine.value("week.hairWashDays") as? [NSNumber])?.map { $0.intValue } ?? []
-                ForEach([1, 2, 3, 4, 5, 6, 0], id: \.self) { d in
-                    Toggle(weekdayNames[d], isOn: Binding(get: { days.contains(d) }, set: { on in
-                        var x = Set(days); if on { x.insert(d) } else { x.remove(d) }
-                        model.set("week.hairWashDays", x.sorted())
-                    }))
-                }
-            }
-            Section { Button("Повернути початковий розклад", role: .destructive) { model.engine.resetPath("week"); model.changed("Повернуто") } }
-        }
-        .navigationTitle("Підйом і сон")
-    }
-}
-
-struct VacationList: View {
-    @EnvironmentObject var model: AppModel
-    @State private var adding = false
-    var body: some View {
-        let _ = model.tick
-        let off = model.engine.value("calendar.off") as? [[String: Any]] ?? []
-        List {
-            ForEach(Array(off.enumerated()), id: \.offset) { _, o in
-                let from = o["from"] as? String ?? "", to = o["to"] as? String ?? "", name = o["name"] as? String ?? "", kind = o["kind"] as? String ?? ""
-                VStack(alignment: .leading) {
-                    Text(name)
-                    Text(from == to ? from : from + " – " + to).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-                }
-                .swipeActions {
-                    if kind == "vacation" {
-                        Button("Видалити", role: .destructive) { model.engine.setOff(from: from, to: to, name: name, remove: true); model.changed() }
-                    }
-                }
-            }
-        }
-        .navigationTitle("Канікули та свята")
-        .toolbar { Button { adding = true } label: { Image(systemName: "plus") } }
-        .sheet(isPresented: $adding) { VacationEditor(from: model.todayKey) }
-    }
-}
-
 struct NotificationSettings: View {
     @EnvironmentObject var model: AppModel
     @State private var pending = 0
@@ -172,13 +170,21 @@ struct NotificationSettings: View {
 
     var body: some View {
         let _ = model.tick
+        let h = model.engine.horizon(days: NotificationScheduler.days, max: NotificationScheduler.limit)
         Form {
             if !allowed {
-                Section { Text("Сповіщення вимкнені в Параметрах iOS. Увімкни їх: Параметри › Програми › Daily › Сповіщення.").font(.footnote) }
+                Section { Label("Сповіщення вимкнено в iOS. Увімкни їх у Параметрах: Програми › Daily › Сповіщення.", systemImage: "bell.slash").font(.subheadline) }
             }
-            Section {
-                Toggle("Сповіщення Daily", isOn: Binding(get: { model.engine.bool("notify.on") }, set: { model.set("notify.on", $0) }))
-            } footer: { Text("Заплановано зараз: \(pending). Daily планує до 55 сповіщень на 5 днів і оновлює їх при кожному відкритті. Дублікатів немає: кожна справа має одне сповіщення.") }
+            Section { Toggle("Сповіщення Daily", isOn: Binding(get: { model.engine.bool("notify.on") }, set: { model.set("notify.on", $0) })) }
+            if let h, allowed, model.engine.bool("notify.on") {
+                Section {
+                    ValueRow(title: "Усі нагадування", value: "до " + DailyFormat.dayMonth(DailyFormat.date(h.all)))
+                    ValueRow(title: "Виходи, заняття, питання", value: "до " + DailyFormat.dayMonth(DailyFormat.date(h.important)))
+                    ValueRow(title: "Стоїть у черзі iOS", value: "\(pending)")
+                } header: { Text("Заплановано наперед") } footer: {
+                    Text("iOS дозволяє програмі не більше 64 нагадувань у черзі. Важливі плануються першими, решта заповнює найближчі дні. Відкрий Daily до цієї дати, щоб черга продовжилася. Сам розклад у застосунку працює на будь-яку дату без інтернету.")
+                }
+            }
             Section("Типи") {
                 ForEach(cats.indices, id: \.self) { i in
                     let c = cats[i]
@@ -192,10 +198,10 @@ struct NotificationSettings: View {
                 }
             }
             Section {
-                Text("Будильник Daily не ставить і твої будильники не змінює. Сповіщення пробудження — лише нагадування; для підйому тримай звичайний будильник у Годиннику.").font(.footnote).foregroundStyle(.secondary)
+                Text("Daily не ставить будильників і не змінює твої. Нагадування про підйом — лише сповіщення: для підйому тримай будильник у Годиннику.").font(.footnote).foregroundStyle(.secondary)
             }
         }
-        .navigationTitle("Сповіщення")
+        .navigationTitle("Сповіщення").navigationBarTitleDisplayMode(.inline)
         .task(id: model.tick) {
             allowed = await NotificationScheduler.shared.authorized
             await NotificationScheduler.shared.sync()
@@ -209,37 +215,60 @@ struct WidgetSettings: View {
     var body: some View {
         let _ = model.tick
         Form {
+            if let v = model.engine.now() {
+                Section("Середній віджет зараз") {
+                    WidgetPreview(size: CGSize(width: 338, height: 158)) { MediumView(v: v, next: min(3, max(2, model.engine.int("app.widgetNext"))), button: model.engine.bool("app.widgetButton")) }
+                        .frame(maxWidth: .infinity).listRowBackground(Color.clear).listRowInsets(EdgeInsets())
+                }
+            }
             Section {
-                Stepper("Наступних справ у середньому віджеті: \(model.engine.int("app.widgetNext"))", value: Binding(get: { model.engine.int("app.widgetNext") }, set: { model.set("app.widgetNext", $0) }), in: 2...3)
-                Toggle("Кнопка «Виконано» у віджеті", isOn: Binding(get: { model.engine.bool("app.widgetButton") }, set: { model.set("app.widgetButton", $0) }))
-                Toggle("Live Activity: дорога, практика, коледж, тренування", isOn: Binding(get: { model.engine.bool("app.liveActivities") }, set: { model.set("app.liveActivities", $0); LiveActivityManager.shared.update() }))
+                Stepper("Наступних справ: \(model.engine.int("app.widgetNext"))", value: Binding(get: { model.engine.int("app.widgetNext") }, set: { model.set("app.widgetNext", $0) }), in: 2...3)
+                Toggle("Кнопка дії у віджеті", isOn: Binding(get: { model.engine.bool("app.widgetButton") }, set: { model.set("app.widgetButton", $0) }))
+                Toggle("Live Activity", isOn: Binding(get: { model.engine.bool("app.liveActivities") }, set: { model.set("app.liveActivities", $0) }))
+            } footer: { Text("Live Activity показує дорогу, заняття, практику й тренування на екрані блокування та в Dynamic Island. Вона починається, коли відкрити Daily.") }
+            Section("Як поставити замість «Батарей»") {
+                Text("1. Затисни віджет «Батареї» й вибери «Вилучити віджет».\n2. Затисни порожнє місце: «Редагувати» › «Додати віджет».\n3. Знайди Daily і вибери середній розмір, 4×2.")
+                    .font(.subheadline)
             }
-            Section("Як додати віджет") {
-                Text("1. Затисни порожнє місце на початковому екрані › «Редагувати» › «Додати віджет».\n2. Знайди Daily і вибери розмір. Середній — 4×2.\n3. Щоб замінити Batteries, видали його: затисни › «Вилучити віджет».\n4. Для екрана блокування: затисни екран блокування › «Налаштувати» › віджети.")
-                    .font(.footnote)
-            }
-            Section { Button("Оновити віджети зараз") { WidgetCenter.shared.reloadAllTimelines(); model.show("Віджети оновлено") } }
+            Section { Button("Оновити віджети зараз") { model.engine.reloadWidgetsIfNeeded(force: true); model.show("Запит на оновлення надіслано") } }
         }
-        .navigationTitle("Віджети")
+        .navigationTitle("Віджети").navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+struct WidgetPreview<Content: View>: View {
+    let size: CGSize
+    @ViewBuilder var content: Content
+    var body: some View {
+        content.padding(16).frame(width: size.width, height: size.height)
+            .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .overlay { RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(DailyPalette.line) }
+            .allowsHitTesting(false)
     }
 }
 
 struct SnapshotsView: View {
     @EnvironmentObject var model: AppModel
     @State private var pick: URL?
+    static func name(_ u: URL) -> String {
+        let n = u.deletingPathExtension().lastPathComponent
+        if n.hasPrefix("daily-") { return DailyFormat.title(DailyFormat.date(String(n.dropFirst(6)))) }
+        let day = String(n.dropFirst("before-import-".count).prefix(10))
+        return day.first == "2" && day.count == 10 ? "Перед імпортом, " + DailyFormat.dayMonth(DailyFormat.date(day)) : "Перед імпортом"
+    }
     var body: some View {
         let list = DataStore.shared.snapshotList()
         List {
             if list.isEmpty { Text("Копій ще немає").foregroundStyle(.secondary) }
             ForEach(list, id: \.self) { u in
-                Button(u.deletingPathExtension().lastPathComponent.replacingOccurrences(of: "daily-", with: "")) { pick = u }
+                Button(SnapshotsView.name(u)) { pick = u }
             }
         }
-        .navigationTitle("Автоматичні копії")
+        .navigationTitle("Автоматичні копії").navigationBarTitleDisplayMode(.inline)
         .confirmationDialog("Відновити дані з цієї копії? Поточні дані буде замінено.", isPresented: Binding(get: { pick != nil }, set: { if !$0 { pick = nil } }), titleVisibility: .visible) {
             Button("Відновити", role: .destructive) {
                 if let u = pick, let s = DataStore.shared.read(u) {
-                    let r = model.engine.importText(s)
+                    let r = model.engine.restore(s)
                     if r?.ok == true { model.changed("Відновлено", persist: false) } else { model.show(r?.err ?? "Не вдалося") }
                 }
                 pick = nil

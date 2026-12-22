@@ -1,80 +1,87 @@
 import SwiftUI
 
+/// День, тиждень і місяць. Дата, яку переглядають, відкриває власний план.
 enum CalMode: String, CaseIterable, Identifiable { case day = "День", week = "Тиждень", month = "Місяць"; var id: String { rawValue } }
 
 struct CalendarScreen: View {
     @EnvironmentObject var model: AppModel
     @State private var mode: CalMode = .month
-    @State private var selected = DailyFormat.key(Date())
-    @State private var anchor = Date()
+    @State private var selected = DailyFormat.key(DailyClock.now)
+    @State private var anchor = DailyClock.now
     @State private var editing: VEvent?
-    @State private var showVacation = false
+    @State private var showRange = false
 
-    private var cal: Calendar { var c = Calendar(identifier: .gregorian); c.timeZone = DailyFormat.tz; c.firstWeekday = 2; return c }
+    private var cal: Calendar { var c = DailyFormat.calendar; c.firstWeekday = 2; return c }
 
     var body: some View {
+        let _ = model.tick
         NavigationStack {
-            let _ = model.tick
             ScrollView {
-                VStack(spacing: 12) {
-                    Picker("Вигляд", selection: $mode) { ForEach(CalMode.allCases) { Text($0.rawValue).tag($0) } }
-                        .pickerStyle(.segmented)
+                VStack(alignment: .leading, spacing: DailySpace.gap) {
+                    Picker("Вигляд", selection: $mode) { ForEach(CalMode.allCases) { Text($0.rawValue).tag($0) } }.pickerStyle(.segmented)
                     switch mode {
                     case .month: MonthGrid(anchor: anchor, selected: $selected)
-                    case .week: WeekStrip(anchor: anchor, selected: $selected)
+                    case .week: WeekList(anchor: anchor, selected: $selected)
                     case .day: EmptyView()
                     }
                     DayDetail(key: selected, onEdit: { editing = $0 })
                 }
-                .padding(.horizontal, 16).padding(.bottom, 24)
+                .padding(.horizontal, DailySpace.edge).padding(.bottom, 32)
             }
-            .background(Color(.systemGroupedBackground))
-            .navigationTitle(mode == .day ? DailyFormat.title(DailyFormat.date(selected)) : DailyFormat.monthYear(anchor))
-            .navigationBarTitleDisplayMode(.large)
+            .background(DailyPalette.back)
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItemGroup(placement: .topBarLeading) {
-                    Button { shift(-1) } label: { Image(systemName: "chevron.left") }
-                    Button { shift(1) } label: { Image(systemName: "chevron.right") }
+                    Button("Назад", systemImage: "chevron.left") { shift(-1) }
+                    Button("Вперед", systemImage: "chevron.right") { shift(1) }
                 }
                 ToolbarItemGroup(placement: .topBarTrailing) {
-                    Button("Сьогодні") { anchor = Date(); selected = DailyFormat.key(Date()) }
-                    Menu {
-                        Button("Нова подія", systemImage: "plus") {
+                    Button("Сьогодні") { anchor = DailyClock.now; selected = model.todayKey }
+                    Menu("Додати", systemImage: "plus") {
+                        Button("Нова подія", systemImage: "calendar.badge.plus") {
                             editing = VEvent(id: "", name: "", date: selected, s: "18:00", e: "19:00", place: "", note: "", rep: "none", until: nil, skip: [])
                         }
-                        Button("Канікули або вихідні", systemImage: "sun.max") { showVacation = true }
-                    } label: { Image(systemName: "plus") }
+                        Button("Канікули або вихідні", systemImage: "sun.max") { showRange = true }
+                    }
                 }
             }
             .sheet(item: $editing) { e in EventEditor(event: e) }
-            .sheet(isPresented: $showVacation) { VacationEditor(from: selected) }
-            .onChange(of: model.calendarKey) { _, k in if let k { selected = k; anchor = DailyFormat.date(k); mode = .day; model.calendarKey = nil } }
+            .sheet(isPresented: $showRange) { RangeEditor(range: nil, start: selected) }
+            .onChange(of: model.calendarKey, initial: true) { _, k in if let k { selected = k; anchor = DailyFormat.date(k); mode = .day; model.calendarKey = nil } }
+        }
+    }
+
+    private var title: String {
+        switch mode {
+        case .month: return DailyFormat.monthYear(anchor)
+        case .week:
+            let start = cal.dateInterval(of: .weekOfYear, for: anchor)?.start ?? anchor
+            return DailyFormat.shortDay(start) + " – " + DailyFormat.shortDay(cal.date(byAdding: .day, value: 6, to: start) ?? start)
+        case .day: return DailyFormat.dayMonth(DailyFormat.date(selected))
         }
     }
 
     private func shift(_ n: Int) {
         switch mode {
-        case .month: anchor = cal.date(byAdding: .month, value: n, to: anchor) ?? anchor
-        case .week: anchor = cal.date(byAdding: .day, value: 7 * n, to: anchor) ?? anchor; selected = DailyFormat.key(cal.date(byAdding: .day, value: 7 * n, to: DailyFormat.date(selected)) ?? anchor)
-        case .day:
-            let d = cal.date(byAdding: .day, value: n, to: DailyFormat.date(selected)) ?? Date()
-            selected = DailyFormat.key(d); anchor = d
+        case .month: anchor = cal.date(byAdding: .month, value: n, to: cal.dateInterval(of: .month, for: anchor)?.start ?? anchor) ?? anchor
+        case .week: selected = shiftKey(selected, 7 * n); anchor = DailyFormat.date(selected)
+        case .day: selected = shiftKey(selected, n); anchor = DailyFormat.date(selected)
         }
     }
 }
 
-/// Позначки дня: коледж, іспанська, тренування, свято, екзамен, власна подія.
-struct DayMarks {
-    let d: VMonthDay
-    var symbols: [String] {
-        var s: [String] = []
-        if !d.college.isEmpty { s.append("graduationcap") }
-        if !d.work.isEmpty { s.append("briefcase") }
-        if !d.spanish.isEmpty { s.append("character.book.closed") }
-        if !d.gym.isEmpty { s.append("dumbbell") }
-        if !d.events.isEmpty { s.append("exclamationmark") }
-        if !d.own.isEmpty { s.append("circle.fill") }
-        return s
+/// Період, до якого належить день: смуга під датами й підпис у легенді.
+enum DayPeriod: String, CaseIterable {
+    case vacation = "Канікули", work = "Практика", college = "Навчання"
+    static func of(_ d: VMonthDay, _ ranges: [VRange]) -> DayPeriod? {
+        if ranges.contains(where: { $0.kind == "vacation" && $0.from <= d.key && d.key <= $0.to }) { return .vacation }
+        if !d.work.isEmpty { return .work }
+        return d.college.isEmpty ? nil : .college
+    }
+    var symbol: String { switch self { case .vacation: return "sun.max.fill"; case .work: return "briefcase.fill"; case .college: return "graduationcap.fill" } }
+    var fill: AnyShapeStyle {
+        switch self { case .vacation: return AnyShapeStyle(DailyPalette.accent.opacity(0.20)); case .work: return AnyShapeStyle(Color.primary.opacity(0.13)); case .college: return AnyShapeStyle(Color.primary.opacity(0.05)) }
     }
 }
 
@@ -84,90 +91,127 @@ struct MonthGrid: View {
     @Binding var selected: String
 
     var body: some View {
-        var c = Calendar(identifier: .gregorian); c.timeZone = DailyFormat.tz
-        let y = c.component(.year, from: anchor), m = c.component(.month, from: anchor)
-        let days = model.engine.month(year: y, month0: m - 1)
+        let c = DailyFormat.calendar, y = c.component(.year, from: anchor), m = c.component(.month, from: anchor)
+        let days = model.engine.month(year: y, month0: m - 1), ranges = model.engine.ranges()
         let lead = days.first.map { ($0.info.dow + 6) % 7 } ?? 0
-        let today = model.todayKey
-        return Card(padding: 12) {
-            VStack(spacing: 6) {
-                HStack { ForEach(["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Нд"], id: \.self) { Text($0).font(.caption2.weight(.semibold)).foregroundStyle(.secondary).frame(maxWidth: .infinity) } }
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 7), spacing: 4) {
-                    ForEach(0..<lead, id: \.self) { _ in Color.clear.frame(height: 50) }
+        let periods = DayPeriod.allCases.filter { p in days.contains { DayPeriod.of($0, ranges) == p } }
+        Card(padding: 12) {
+            VStack(alignment: .leading, spacing: 8) {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 0), count: 7), spacing: 6) {
+                    ForEach(["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Нд"], id: \.self) { Text($0).font(.caption.weight(.medium)).foregroundStyle(.secondary) }
+                    ForEach(0..<lead, id: \.self) { Color.clear.frame(height: 48).id("lead\($0)") }
                     ForEach(days) { d in
-                        let day = Int(d.key.suffix(2)) ?? 0
-                        let sel = d.key == selected, isToday = d.key == today, off = d.info.offDay || d.info.weekend
-                        Button { withAnimation(.snappy) { selected = d.key } } label: {
-                            VStack(spacing: 3) {
-                                Text("\(day)").font(.callout.weight(isToday || sel ? .bold : .regular).monospacedDigit())
-                                    .foregroundStyle(sel ? DailyPalette.onAccent : off ? .secondary : .primary)
-                                    .frame(width: 32, height: 32)
-                                    .background(Circle().fill(sel ? DailyPalette.accent : .clear))
-                                    .overlay(Circle().stroke(DailyPalette.accent, lineWidth: isToday && !sel ? 1.5 : 0))
-                                HStack(spacing: 2) {
-                                    ForEach(DayMarks(d: d).symbols.prefix(3), id: \.self) { _ in Circle().fill(DailyPalette.accent).frame(width: 4, height: 4) }
-                                    if let h = d.hist, h.t > 0 { Capsule().fill(Color.primary).frame(width: CGFloat(max(2, h.pct / 10)), height: 2) }
-                                }
-                                .frame(height: 5)
-                            }
-                            .frame(maxWidth: .infinity, minHeight: 50)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(d.key + ", " + d.info.label)
+                        MonthCell(d: d, period: DayPeriod.of(d, ranges), selected: d.key == selected, today: d.key == model.todayKey) { selected = d.key }
                     }
                 }
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                HStack(spacing: 14) {
+                    ForEach(periods, id: \.self) { p in
+                        HStack(spacing: 5) { RoundedRectangle(cornerRadius: 3).fill(p.fill).frame(width: 16, height: 12); Text(p.rawValue) }
+                    }
+                    if days.contains(where: \.ask) { HStack(spacing: 4) { Image(systemName: "questionmark"); Text("Уточнити") } }
+                    if days.contains(where: \.changed) { HStack(spacing: 4) { Image(systemName: "pencil"); Text("Змінено") } }
+                }
+                .font(.caption).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.7)
+                .accessibilityHidden(true)
             }
         }
     }
 }
 
-struct WeekStrip: View {
+private struct MonthCell: View {
+    let d: VMonthDay
+    let period: DayPeriod?
+    let selected: Bool
+    let today: Bool
+    let tap: () -> Void
+    var body: some View {
+        Button(action: tap) {
+            VStack(spacing: 2) {
+                Text(String(Int(d.key.suffix(2)) ?? 0))
+                    .font(.callout.weight(today || selected ? .bold : .regular).monospacedDigit())
+                    .foregroundStyle(selected ? DailyPalette.onAccent : today ? DailyPalette.accent : .primary)
+                    .frame(width: 30, height: 30)
+                    .background { if selected { Circle().fill(DailyPalette.accent) } else if today { Circle().strokeBorder(DailyPalette.accent, lineWidth: 1.5) } }
+                HStack(spacing: 2) {
+                    if d.ask { Image(systemName: "questionmark").foregroundStyle(DailyPalette.accent) }
+                    if d.changed { Image(systemName: "pencil") }
+                    if !d.gym.isEmpty { Image(systemName: "dumbbell.fill") }
+                    if !d.spanish.isEmpty && !d.ask { Image(systemName: "character.book.closed.fill") }
+                    if !d.own.isEmpty || !d.events.isEmpty { Image(systemName: "circle.fill").scaleEffect(0.6) }
+                }
+                .font(.system(size: 8, weight: .semibold)).foregroundStyle(.secondary).frame(height: 10)
+            }
+            .frame(maxWidth: .infinity).padding(.vertical, 3)
+            .background(period?.fill ?? AnyShapeStyle(.clear))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(DailyFormat.title(DailyFormat.date(d.key)))
+        .accessibilityValue(DaySummary.text(d, period).joined(separator: ", "))
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+enum DaySummary {
+    static func text(_ d: VMonthDay, _ p: DayPeriod?) -> [String] {
+        var x: [String] = []
+        if !d.work.isEmpty { x.append("Практика " + d.work) }
+        if !d.college.isEmpty { x.append("Коледж " + d.college) }
+        if !d.gym.isEmpty { x.append(d.gym) }
+        if !d.spanish.isEmpty { x.append("Іспанська " + d.spanish + (d.ask ? " · уточнити" : "")) } else if d.ask { x.append("Уточнити") }
+        x += d.events + d.own.map { $0.name + " " + $0.s + "–" + $0.e }
+        if x.isEmpty { x.append(p == .vacation ? "Без занять" : d.info.label) }
+        if d.changed { x.append("є зміни") }
+        return x
+    }
+}
+
+/// Сім днів одним списком: лише головне, без побудови кожного дня.
+struct WeekList: View {
     @EnvironmentObject var model: AppModel
     let anchor: Date
     @Binding var selected: String
 
     var body: some View {
-        var c = Calendar(identifier: .gregorian); c.timeZone = DailyFormat.tz; c.firstWeekday = 2
-        let start = c.dateInterval(of: .weekOfYear, for: anchor)?.start ?? anchor
-        let keys = (0..<7).map { DailyFormat.key(c.date(byAdding: .day, value: $0, to: start) ?? start) }
-        return VStack(spacing: 8) {
-            ForEach(keys, id: \.self) { k in
-                let d = model.engine.day(k)
-                Button { withAnimation(.snappy) { selected = k } } label: {
-                    HStack(spacing: 12) {
-                        VStack(spacing: 0) {
-                            Text(DailyFormat.date(k).formatted(.dateTime.weekday(.abbreviated).locale(DailyFormat.uk))).font(.caption2).foregroundStyle(.secondary)
-                            Text(String(k.suffix(2))).font(.title3.weight(.semibold).monospacedDigit())
+        var c = DailyFormat.calendar; c.firstWeekday = 2
+        let start = c.dateInterval(of: .weekOfYear, for: anchor)?.start ?? anchor, first = DailyFormat.key(start)
+        let keys = (0..<7).map { shiftKey(first, $0) }, ranges = model.engine.ranges()
+        let months = Set(keys.map { String($0.prefix(7)) }).flatMap { m in model.engine.month(year: Int(m.prefix(4)) ?? 2026, month0: (Int(m.suffix(2)) ?? 1) - 1) }
+        let days = keys.compactMap { k in months.first { $0.key == k } }
+        return Card(padding: 0) {
+            VStack(spacing: 0) {
+                ForEach(days) { d in
+                    let p = DayPeriod.of(d, ranges)
+                    Button { selected = d.key } label: {
+                        HStack(alignment: .top, spacing: 14) {
+                            VStack(spacing: 0) {
+                                Text(DailyFormat.weekday(DailyFormat.date(d.key))).font(.caption).foregroundStyle(.secondary)
+                                Text(String(Int(d.key.suffix(2)) ?? 0)).font(.title3.weight(.semibold).monospacedDigit())
+                                    .foregroundStyle(d.key == model.todayKey ? DailyPalette.accent : .primary)
+                            }
+                            .frame(minWidth: 34)
+                            VStack(alignment: .leading, spacing: 2) {
+                                ForEach(DaySummary.text(d, p), id: \.self) { Text($0).font(.subheadline.monospacedDigit()).multilineTextAlignment(.leading) }
+                            }
+                            Spacer(minLength: 4)
+                            if let p { Image(systemName: p.symbol).font(.footnote).foregroundStyle(p == .vacation ? DailyPalette.accent : .secondary).accessibilityLabel(p.rawValue) }
                         }
-                        .frame(width: 40)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(d?.info.label ?? "").font(.subheadline.weight(.medium))
-                            Text(summary(d)).font(.caption).foregroundStyle(.secondary).lineLimit(2)
-                        }
-                        Spacer()
-                        if let p = d?.progress, k <= model.todayKey, p.done + p.missed > 0 { Text("\(p.pct)%").font(.caption.monospacedDigit()).foregroundStyle(.secondary) }
+                        .padding(.horizontal, 16).padding(.vertical, 10)
+                        .background(d.key == selected ? DailyPalette.soft : .clear)
+                        .contentShape(Rectangle())
                     }
-                    .padding(12)
-                    .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(k == selected ? DailyPalette.accent.opacity(0.12) : Color(.systemBackground)))
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(d.key == selected ? .isSelected : [])
+                    if d.key != days.last?.key { Divider().padding(.leading, 64) }
                 }
-                .buttonStyle(.plain)
             }
+            .clipShape(RoundedRectangle(cornerRadius: DailySpace.radius, style: .continuous))
         }
-    }
-
-    private func summary(_ d: VDay?) -> String {
-        guard let d else { return "" }
-        var summary = ["Підйом " + DailyFormat.hm(d.wakeMs)]
-        let lessons = d.visible.filter { $0.cat == "college" && !$0.brk && $0.lesson >= 0 }
-        if let first = lessons.first, let last = lessons.last { summary.append("Коледж " + DailyFormat.hmMin(Int(first.s)) + "–" + DailyFormat.hmMin(Int(last.e))) }
-        if let w = d.visible.first(where: { $0.id == "work" }) { summary.append(w.title + " " + DailyFormat.hmMin(Int(w.s)) + "–" + DailyFormat.hmMin(Int(w.e))) }
-        if !d.asks.isEmpty { summary.append("Уточнити") }
-        summary += d.visible.filter { ["gym", "spanish", "mealprep"].contains($0.id) || $0.cat == "custom" }.map { DailyFormat.hmMin(Int($0.s)) + " " + $0.title }
-        return summary.joined(separator: " · ")
     }
 }
 
-/// Розклад вибраного дня + власні події з редагуванням.
+/// План вибраної дати + власні події.
 struct DayDetail: View {
     @EnvironmentObject var model: AppModel
     let key: String
@@ -179,45 +223,40 @@ struct DayDetail: View {
         let d = model.engine.day(key)
         let m = model.engine.month(year: Int(key.prefix(4)) ?? 2026, month0: (Int(key.dropFirst(5).prefix(2)) ?? 1) - 1).first(where: { $0.key == key })
         let own = model.engine.events().filter { e in m?.own.contains(where: { $0.id == e.id }) ?? false }
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(DailyFormat.title(DailyFormat.date(key))).font(.headline)
-                    Text((d?.info.label ?? "") + ((d?.info.offName ?? "").isEmpty ? "" : " · " + (d?.info.offName ?? ""))).font(.subheadline).foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: DailySpace.gap) {
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(DailyFormat.title(DailyFormat.date(key))).font(.title2.weight(.bold)).fixedSize(horizontal: false, vertical: true)
+                    if let i = d?.info { Text(i.label + (i.tpl.isEmpty ? "" : " · шаблон «" + i.tpl + "»")).font(.subheadline).foregroundStyle(.secondary) }
+                    if let d { Text("Підйом " + DailyFormat.hm(d.wakeMs) + ", сон " + DailyFormat.hm(d.bedMs)).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary) }
                 }
-                Spacer()
-                if let p = d?.progress, p.done + p.missed > 0 { Pill(text: "\(p.pct)%", symbol: "checkmark") }
-                Button("Змінити день") { editing = IdString(id: key) }.font(.subheadline).buttonStyle(.bordered)
+                Spacer(minLength: 8)
+                Button("Змінити") { editing = IdString(id: key) }.buttonStyle(DailySecondaryButtonStyle())
+                    .accessibilityLabel("Змінити цей день")
             }
+            .padding(.top, 8)
             ForEach(d?.asks ?? []) { a in AskCard(a: a, showDate: false).id(a.key + a.id) }
-            ForEach(d?.warn ?? [], id: \.self) { Label($0, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(.secondary) }
-            if let m, !m.events.isEmpty {
-                ForEach(m.events, id: \.self) { e in Label(e, systemImage: "exclamationmark.circle").font(.subheadline.weight(.medium)) }
-            }
+            ForEach(d?.edit.diffs ?? []) { DiffCard(key: key, diff: $0) }
+            ForEach(d?.warn ?? [], id: \.self) { WarnRow(text: $0) }
+            ForEach(m?.events ?? [], id: \.self) { e in Label(e, systemImage: "exclamationmark.circle").font(.subheadline.weight(.medium)) }
             if !own.isEmpty {
                 Card(padding: 0) {
                     VStack(spacing: 0) {
                         ForEach(own) { e in
                             Button { onEdit(e) } label: {
                                 HStack {
-                                    Image(systemName: "calendar").foregroundStyle(.secondary)
-                                    VStack(alignment: .leading) {
-                                        Text(e.name).font(.subheadline.weight(.medium))
-                                        Text(e.s + "–" + e.e + ((e.rep ?? "none") == "none" ? "" : " · повторюється")).font(.caption).foregroundStyle(.secondary)
-                                    }
+                                    RowLabel(title: e.name, symbol: "calendar", note: e.s + "–" + e.e + ((e.rep ?? "none") == "none" ? "" : " · повторюється"))
                                     Spacer()
                                     Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
                                 }
-                                .padding(12)
+                                .padding(.horizontal, 16).padding(.vertical, 12).contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
                         }
                     }
                 }
             }
-            if let d {
-                DayTimeline(day: d, now: Date(), currentId: key == model.todayKey ? model.engine.view()?.id : nil, onOpen: { selectedBlock = $0 })
-            }
+            if let d { DayScale(day: d, currentId: key == model.todayKey ? model.engine.now()?.id : nil, onOpen: { selectedBlock = $0 }).id(key) }
         }
         .sheet(item: $editing) { DayEditor(key: $0.id) }
         .sheet(item: $selectedBlock) { BlockSheet(block: $0, key: key).presentationDetents([.medium, .large]) }
@@ -228,9 +267,9 @@ struct EventEditor: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @State var event: VEvent
-    @State private var date = Date()
+    @State private var date = DailyClock.now
     @State private var hasUntil = false
-    @State private var until = Date()
+    @State private var until = DailyClock.now
     let originalDay: String
 
     init(event: VEvent) {
@@ -292,48 +331,3 @@ struct EventEditor: View {
     }
 }
 
-/// Режим канікул: діапазон днів без коледжу (розклад вихідного дня).
-struct VacationEditor: View {
-    @EnvironmentObject var model: AppModel
-    @Environment(\.dismiss) private var dismiss
-    @State private var from: Date
-    @State private var to: Date
-    @State private var name = "Канікули"
-
-    init(from key: String) {
-        _from = State(initialValue: DailyFormat.date(key))
-        _to = State(initialValue: DailyFormat.date(key))
-    }
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    TextField("Назва", text: $name)
-                    DatePicker("З", selection: $from, displayedComponents: .date)
-                    DatePicker("По", selection: $to, in: from..., displayedComponents: .date)
-                }
-                Section {
-                    Text("Ці дні йдуть за розкладом вихідного: без коледжу й дороги, підйом і сон як у вихідний. Іспанська та тренування лишаються, якщо їх не вимкнено в Налаштуваннях.")
-                        .font(.footnote).foregroundStyle(.secondary)
-                }
-                Section {
-                    Button("Прибрати ці дні з канікул", role: .destructive) {
-                        model.engine.setOff(from: DailyFormat.key(from), to: DailyFormat.key(to), name: name, remove: true)
-                        model.changed("Канікули прибрано"); dismiss()
-                    }
-                }
-            }
-            .navigationTitle("Канікули").navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Скасувати") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Додати") {
-                        let r = model.engine.setOff(from: DailyFormat.key(from), to: DailyFormat.key(to), name: name)
-                        if r?.ok == false { model.show(r?.err ?? "Не збережено") } else { model.changed("Канікули додано"); dismiss() }
-                    }
-                }
-            }
-        }
-    }
-}

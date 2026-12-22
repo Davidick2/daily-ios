@@ -1,31 +1,60 @@
 import SwiftUI
 import UIKit
 
+// MARK: - Мова дизайну
+// Один акцент, дві площини (тло й картка), відступи кратні 4, великі цифри однакової ширини.
+
 enum DailyPalette {
     static let accent = Color(uiColor: UIColor { traits in
-        traits.userInterfaceStyle == .dark
-            ? UIColor(red: 0.48, green: 0.83, blue: 0.75, alpha: 1)
-            : UIColor(red: 0.08, green: 0.38, blue: 0.33, alpha: 1)
+        let dark = traits.userInterfaceStyle == .dark, strong = traits.accessibilityContrast == .high
+        return dark
+            ? UIColor(red: strong ? 0.56 : 0.40, green: strong ? 0.95 : 0.85, blue: strong ? 0.85 : 0.73, alpha: 1)
+            : UIColor(red: 0.0, green: strong ? 0.32 : 0.43, blue: strong ? 0.28 : 0.38, alpha: 1)
     })
     static let onAccent = Color(uiColor: UIColor { traits in
         traits.userInterfaceStyle == .dark ? .black : .white
     })
+    static let surface = Color(.secondarySystemGroupedBackground)
+    static let back = Color(.systemGroupedBackground)
+    static let soft = accent.opacity(0.13)
+    static let line = Color.primary.opacity(0.10)
 }
 
+enum DailySpace {
+    static let edge: CGFloat = 16
+    static let gap: CGFloat = 12
+    static let radius: CGFloat = 20
+}
+
+/// Головна дія екрана: на всю ширину, під великий палець.
 struct DailyPrimaryButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(Color(.systemBackground))
-            .padding(.horizontal, 16)
-            .frame(minHeight: 48)
-            .background(Color.primary.opacity(configuration.isPressed ? 0.76 : 1), in: RoundedRectangle(cornerRadius: 16))
-            .scaleEffect(configuration.isPressed ? 0.98 : 1)
-            .animation(.smooth(duration: 0.18), value: configuration.isPressed)
+            .font(.body.weight(.semibold))
+            .multilineTextAlignment(.center)
+            .foregroundStyle(DailyPalette.onAccent)
+            .padding(.horizontal, 16).padding(.vertical, 8)
+            .frame(minHeight: 52)
+            .background(DailyPalette.accent.opacity(!enabled ? 0.4 : configuration.isPressed ? 0.75 : 1), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .contentShape(Rectangle())
     }
 }
 
-/// Картка: спокійна площина з тонкою межею, як у Reminders і Fitness.
+/// Другорядна дія поруч із головною.
+struct DailySecondaryButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.subheadline.weight(.medium))
+            .multilineTextAlignment(.center)
+            .foregroundStyle(.primary)
+            .padding(.horizontal, 12).padding(.vertical, 6)
+            .frame(minHeight: 44)
+            .background(Color.primary.opacity(configuration.isPressed ? 0.16 : 0.07), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .contentShape(Rectangle())
+    }
+}
+
 struct Card<Content: View>: View {
     var padding: CGFloat = 16
     @ViewBuilder var content: Content
@@ -33,69 +62,79 @@ struct Card<Content: View>: View {
         content
             .padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Color.primary.opacity(0.06), lineWidth: 1))
+            .background(DailyPalette.surface, in: RoundedRectangle(cornerRadius: DailySpace.radius, style: .continuous))
     }
 }
 
 struct SectionTitle: View {
     let text: String
     var body: some View {
-        Text(text).font(.title3.weight(.semibold)).frame(maxWidth: .infinity, alignment: .leading).padding(.top, 8)
+        Text(text).font(.title3.weight(.semibold))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.top, 12)
+            .accessibilityAddTraits(.isHeader)
     }
 }
 
-/// Кружок зі значком категорії; стан видно з форми, а не з кольору.
-struct BlockGlyph: View {
-    let symbol: String
-    let state: String
-    var size: CGFloat = 30
+/// Рядок «підпис зліва, значення справа», який на великому тексті стає двома рядками.
+struct ValueRow: View {
+    let title: String
+    let value: String
+    var note = ""
+    @Environment(\.dynamicTypeSize) private var type
     var body: some View {
-        ZStack {
-            Circle().fill(state == "now" ? Color.primary : Color(.tertiarySystemFill))
-            Image(systemName: state == "done" ? "checkmark" : state == "skipped" ? "forward.end" : symbol)
-                .font(.system(size: size * 0.42, weight: .semibold))
-                .foregroundStyle(state == "now" ? Color(.systemBackground) : state == "done" || state == "past" ? Color.secondary : Color.primary)
+        VStack(alignment: .leading, spacing: 2) {
+            if type.isAccessibilitySize {
+                Text(title).foregroundStyle(.secondary)
+                Text(value).font(.body.weight(.semibold).monospacedDigit())
+            } else {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(title)
+                    Spacer(minLength: 12)
+                    Text(value).font(.body.weight(.semibold).monospacedDigit()).multilineTextAlignment(.trailing)
+                }
+            }
+            if !note.isEmpty { Text(note).font(.caption).foregroundStyle(.secondary) }
         }
-        .frame(width: size, height: size)
+        .accessibilityElement(children: .combine)
     }
 }
 
 struct StatusText: View {
     let st: String
+    static let names: [String: String] = ["done": "Виконано", "skipped": "Пропущено", "overdue": "Не відмічено", "past": "Не відмічено", "moved": "Перенесено", "cancelled": "Скасовано", "now": "Зараз", "ask": "Уточнити"]
     var body: some View {
-        let t: String = ["done": "Виконано", "skipped": "Пропущено", "overdue": "Не відмічено", "past": "Не відмічено", "moved": "Перенесено", "cancelled": "Скасовано", "now": "Зараз", "ask": "Уточнити"][st] ?? ""
-        if !t.isEmpty {
-            Text(t).font(.caption.weight(st == "now" ? .semibold : .regular)).foregroundStyle(st == "now" ? .primary : .secondary)
-        }
+        if let t = StatusText.names[st] { Text(t).font(.caption).foregroundStyle(.secondary) }
     }
 }
 
-/// Кругова шкала прогресу дня.
+/// Кругова шкала прогресу.
 struct ProgressRing: View {
     let value: Double
     var line: CGFloat = 6
     var body: some View {
         ZStack {
-            Circle().stroke(Color.primary.opacity(0.12), lineWidth: line)
+            Circle().stroke(DailyPalette.line, lineWidth: line)
             Circle().trim(from: 0, to: max(0.001, min(1, value)))
                 .stroke(DailyPalette.accent, style: StrokeStyle(lineWidth: line, lineCap: .round))
                 .rotationEffect(.degrees(-90))
         }
-        .animation(.smooth, value: value)
+        .accessibilityHidden(true)
     }
 }
 
 struct Pill: View {
     let text: String
     var symbol: String? = nil
+    var strong = false
     var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 5) {
             if let s = symbol { Image(systemName: s).font(.caption2.weight(.semibold)) }
-            Text(text).font(.caption.weight(.medium))
+            Text(text).font(.footnote.weight(.medium))
         }
-        .padding(.horizontal, 9).padding(.vertical, 4)
-        .background(Color(.tertiarySystemFill), in: Capsule())
+        .foregroundStyle(strong ? DailyPalette.accent : .primary)
+        .padding(.horizontal, 10).padding(.vertical, 5)
+        .background(strong ? DailyPalette.soft : Color.primary.opacity(0.07), in: Capsule())
     }
 }
 
@@ -104,20 +143,56 @@ struct EmptyNote: View {
     let text: String
     var body: some View {
         VStack(spacing: 10) {
-            Image(systemName: symbol).font(.largeTitle).foregroundStyle(.secondary)
+            Image(systemName: symbol).font(.largeTitle).foregroundStyle(.secondary).accessibilityHidden(true)
             Text(text).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
         }
-        .frame(maxWidth: .infinity).padding(.vertical, 40)
+        .frame(maxWidth: .infinity).padding(.vertical, 40).padding(.horizontal, 24)
+    }
+}
+
+/// Рядок-вхід до розділу: значок, назва, короткий живий підпис.
+struct RowLabel: View {
+    let title: String
+    let symbol: String
+    var note = ""
+    var body: some View {
+        Label {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                if !note.isEmpty { Text(note).font(.footnote.monospacedDigit()).foregroundStyle(.secondary) }
+            }
+        } icon: {
+            Image(systemName: symbol).foregroundStyle(DailyPalette.accent)
+        }
+    }
+}
+
+/// Режим дня коротко: канікули, практика, навчання.
+enum DailyModeText {
+    static func symbol(_ kind: String) -> String {
+        switch kind { case "vacation": return "sun.max"; case "work": return "briefcase"; case "college": return "graduationcap"; default: return "calendar" }
+    }
+    static func range(_ from: String, _ to: String) -> String {
+        guard !from.isEmpty, !to.isEmpty else { return "" }
+        let a = DailyFormat.dayMonth(DailyFormat.date(from))
+        return from == to ? a : a + " – " + DailyFormat.dayMonth(DailyFormat.date(to))
+    }
+    static func next(_ m: VMode) -> String {
+        guard !m.nextKey.isEmpty else { return "" }
+        return "З " + DailyFormat.dayMonth(DailyFormat.date(m.nextKey)) + ": " + m.next + (m.wake.isEmpty ? "" : ", підйом о " + m.wake)
     }
 }
 
 /// Час у хвилинах ↔ Date для DatePicker.
 func timeBinding(_ get: @escaping () -> String, _ set: @escaping (String) -> Void) -> Binding<Date> {
     Binding(
-        get: { DailyFormat.date(DailyFormat.key(Date()), minute: DailyFormat.minutes(get())) },
+        get: { DailyFormat.date(DailyFormat.key(DailyClock.now), minute: DailyFormat.minutes(get())) },
         set: { d in
-            var c = Calendar(identifier: .gregorian); c.timeZone = DailyFormat.tz
-            let x = c.dateComponents([.hour, .minute], from: d)
+            let x = DailyFormat.calendar.dateComponents([.hour, .minute], from: d)
             set(String(format: "%02d:%02d", x.hour ?? 0, x.minute ?? 0))
         })
+}
+
+func shiftKey(_ key: String, _ days: Int) -> String {
+    DailyFormat.key(DailyFormat.calendar.date(byAdding: .day, value: days, to: DailyFormat.date(key)) ?? DailyFormat.date(key))
 }

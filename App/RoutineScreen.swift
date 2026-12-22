@@ -1,67 +1,67 @@
 import SwiftUI
 import PhotosUI
 
+/// «Розпорядок»: сьогоднішній ранок і вечір зверху, далі розділи з короткими живими підписами.
 struct RoutineScreen: View {
     @EnvironmentObject var model: AppModel
 
     struct Entry: Identifiable, Hashable { let id: String; let title: String; let icon: String; let lists: [String] }
-    let care: [Entry] = [
-        Entry(id: "morning", title: "Ранкова рутина", icon: "sunrise", lists: ["wake", "hygieneAM"]),
-        Entry(id: "face", title: "Догляд за обличчям", icon: "face.smiling", lists: ["faceAM", "facePM"]),
-        Entry(id: "hair", title: "Догляд за волоссям", icon: "comb", lists: ["hair", "hairWash"]),
-        Entry(id: "evening", title: "Вечірня рутина", icon: "moon", lists: ["hygienePM", "facePM"]),
-        Entry(id: "sleep", title: "Підготовка до сну", icon: "bed.double", lists: ["presleep"]),
-        Entry(id: "pack", title: "Збори в коледж", icon: "backpack", lists: ["pack"]),
-    ]
+    static let morning = Entry(id: "morning", title: "Ранок", icon: "sunrise", lists: ["wake", "hygieneAM", "faceAM", "hair"])
+    static let evening = Entry(id: "evening", title: "Вечір", icon: "moon", lists: ["hygienePM", "facePM", "presleep"])
+    static let hair = Entry(id: "hair", title: "Волосся", icon: "sparkles", lists: ["hair", "hairWash"])
+    static let pack = Entry(id: "pack", title: "Збори в коледж", icon: "backpack", lists: ["pack"])
 
     var body: some View {
+        let _ = model.tick
+        let e = model.engine, day = e.day(model.todayKey), dow = DailyFormat.calendar.component(.weekday, from: model.now) - 1
         NavigationStack {
-            let _ = model.tick
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    SectionTitle(text: "Догляд і гігієна")
-                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
-                        NavigationLink { ProductsView() } label: { RoutineTile(title: "Мої засоби", icon: "drop.fill") }
-                        ForEach(care) { e in
-                            NavigationLink { CareRoutineView(entry: e) } label: { RoutineTile(title: e.title, icon: DailySymbols.safe(e.icon)) }
-                        }
-                    }
-                    SectionTitle(text: "План дня")
-                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
-                        NavigationLink { MealsView() } label: { RoutineTile(title: "Харчування", icon: "fork.knife") }
-                        NavigationLink { ShopView() } label: { RoutineTile(title: "Покупки", icon: "cart") }
-                        NavigationLink { CollegeView() } label: { RoutineTile(title: "Коледж", icon: "graduationcap") }
-                        if model.engine.work() != nil { NavigationLink { WorkView() } label: { RoutineTile(title: "Практика", icon: "briefcase") } }
-                        NavigationLink { TransportView() } label: { RoutineTile(title: "Транспорт", icon: "bus") }
-                        NavigationLink { SessionsView(kind: "gym") } label: { RoutineTile(title: "Тренування", icon: "dumbbell") }
-                        NavigationLink { SessionsView(kind: "spanish") } label: { RoutineTile(title: "Іспанська", icon: "character.book.closed") }
-                    }
+            List {
+                Section("Догляд") {
+                    NavigationLink { CareRoutineView(entry: Self.morning) } label: { RowLabel(title: "Ранок", symbol: "sunrise", note: span(day, "am")) }
+                    NavigationLink { CareRoutineView(entry: Self.evening) } label: { RowLabel(title: "Вечір", symbol: "moon", note: span(day, "pm")) }
+                    NavigationLink { CareRoutineView(entry: Self.hair) } label: { RowLabel(title: "Волосся", symbol: "sparkles") }
+                    NavigationLink { ProductsView() } label: { RowLabel(title: "Засоби й фото", symbol: "drop", note: "Активних: \((e.care()?.products ?? []).filter { $0.off != true }.count)") }
                 }
-                .padding(.horizontal, 16).padding(.bottom, 24)
-                .buttonStyle(.plain)
+                Section("Їжа") {
+                    NavigationLink { MealsView() } label: { RowLabel(title: "Меню тижня", symbol: "fork.knife", note: nextMeal(day)) }
+                    NavigationLink { DishListView() } label: { RowLabel(title: "Рецепти", symbol: "frying.pan") }
+                    NavigationLink { ShopView() } label: { RowLabel(title: "Покупки", symbol: "cart", note: shopNote) }
+                    NavigationLink { ChoresEditor() } label: { RowLabel(title: "Закупи й заготовки", symbol: "takeoutbag.and.cup.and.straw", note: choreNote) }
+                }
+                Section("Заняття") {
+                    NavigationLink { SessionsView(kind: "gym") } label: { RowLabel(title: "Тренування", symbol: "dumbbell", note: session("gym", day?.edit.gym)) }
+                    NavigationLink { SessionsView(kind: "spanish") } label: { RowLabel(title: "Іспанська", symbol: "character.book.closed", note: session("spanish", day?.edit.spanish)) }
+                    if let w = e.work() { NavigationLink { WorkView() } label: { RowLabel(title: "Практика", symbol: "briefcase", note: DailyModeText.range(w.from, w.to)) } }
+                    NavigationLink { CollegeView() } label: { RowLabel(title: "Коледж", symbol: "graduationcap", note: e.value("college.lessons." + String(dow)) != nil && day?.info.college == true ? "Сьогодні є пари" : "") }
+                    NavigationLink { CareRoutineView(entry: Self.pack) } label: { RowLabel(title: "Збори в коледж", symbol: "backpack") }
+                    NavigationLink { TransportView() } label: { RowLabel(title: "Транспорт", symbol: "bus") }
+                }
             }
-            .background(Color(.systemGroupedBackground))
             .navigationTitle("Розпорядок")
             .navigationBarTitleDisplayMode(.large)
         }
     }
-}
 
-private struct RoutineTile: View {
-    let title: String
-    let icon: String
-    var body: some View {
-        VStack(alignment: .leading, spacing: 9) {
-            Image(systemName: icon).font(.system(size: 19, weight: .semibold)).foregroundStyle(DailyPalette.accent)
-                .frame(width: 38, height: 38)
-                .background(DailyPalette.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
-            Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(.primary).lineLimit(2)
-        }
-        .frame(maxWidth: .infinity, minHeight: 65, alignment: .leading)
-        .padding(14)
-        .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: 18))
-        .overlay { RoundedRectangle(cornerRadius: 18).strokeBorder(Color.primary.opacity(0.07), lineWidth: 1) }
+    private func span(_ d: VDay?, _ group: String) -> String {
+        let x = (d?.blocks ?? []).filter { $0.group == group && !$0.gap }
+        guard let a = x.first, let b = x.last else { return "" }
+        return "Сьогодні " + DailyFormat.hmMin(Int(a.s)) + "–" + DailyFormat.hmMin(Int(min(b.e, 1439)))
     }
+    private func nextMeal(_ d: VDay?) -> String {
+        guard let m = d?.blocks.first(where: { $0.cat == "meal" && !$0.isClosed && $0.end > model.now }) else { return "" }
+        return DailyFormat.hmMin(Int(m.s)) + " " + m.title
+    }
+    private var shopNote: String {
+        let x = model.engine.shop()?.items ?? []
+        return x.isEmpty ? "" : "Куплено або є вдома: \(x.filter { $0.bought || $0.have }.count) з \(x.count)"
+    }
+    private var choreNote: String {
+        ["shopping", "mealprep"].compactMap { c -> String? in
+            guard model.engine.value("chores." + c) != nil else { return nil }
+            return (c == "shopping" ? "Закупи " : "заготовки ") + ["нд", "пн", "вт", "ср", "чт", "пт", "сб"][model.engine.int("chores." + c + ".day") % 7]
+        }.joined(separator: ", ")
+    }
+    private func session(_ kind: String, _ today: [String]?) -> String { (today?.count ?? 0) >= 2 ? "Сьогодні \(today![0])–\(today![1])" : "Сьогодні немає" }
 }
 
 // MARK: - Догляд
@@ -98,7 +98,7 @@ struct CareRoutineView: View {
             if entry.id == "hair" {
                 Section { Text(washDaysText()).font(.footnote).foregroundStyle(.secondary) }
             }
-            if entry.id == "face", let c, !c.notAdded.isEmpty {
+            if entry.id == "evening", let c, !c.notAdded.isEmpty {
                 Section("Не додано без твого підтвердження") { ForEach(c.notAdded, id: \.self) { Text($0).foregroundStyle(.secondary) } }
             }
         }
@@ -111,7 +111,7 @@ struct CareRoutineView: View {
 
     private func washDaysText() -> String {
         let d = (model.engine.value("week.hairWashDays") as? [NSNumber])?.map { $0.intValue } ?? []
-        if d.isEmpty { return "Дні миття голови ще не задані. Задай їх у Налаштування › Розклад." }
+        if d.isEmpty { return "Дні миття голови ще не задані. Їх можна вибрати в «Підйом і сон»." }
         let names = ["нд", "пн", "вт", "ср", "чт", "пт", "сб"]
         return "Миття голови: " + d.map { names[$0 % 7] }.joined(separator: ", ")
     }
@@ -132,7 +132,7 @@ struct StepRow: View {
                 if !sub.isEmpty { Text(sub).font(.caption).foregroundStyle(.secondary).lineLimit(2) }
             }
             Spacer()
-            if let ui = DailyPhotos.image(photo) {
+            if let ui = DailyPhotos.thumb(photo) {
                 Image(uiImage: ui).resizable().scaledToFill().frame(width: 40, height: 40).clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
             }
         }
@@ -151,7 +151,7 @@ struct ProductsView: View {
                 ForEach(products) { p in
                     NavigationLink { ProductDetail(p: p) } label: {
                         HStack(spacing: 12) {
-                            if let ui = DailyPhotos.image(p.photo) {
+                            if let ui = DailyPhotos.thumb(p.photo) {
                                 Image(uiImage: ui).resizable().scaledToFill().frame(width: 44, height: 44).clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                             } else {
                                 Image(systemName: "drop").frame(width: 44, height: 44).background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color(.tertiarySystemFill)))
@@ -274,7 +274,7 @@ let weekdayNames = ["Неділя", "Понеділок", "Вівторок", "�
 
 struct MealsView: View {
     @EnvironmentObject var model: AppModel
-    @State private var dow = DailyFormat.calendar.component(.weekday, from: Date()) - 1
+    @State private var dow = DailyFormat.calendar.component(.weekday, from: DailyClock.now) - 1
 
     var body: some View {
         let _ = model.tick
@@ -282,7 +282,7 @@ struct MealsView: View {
         let dishes = model.engine.dishes()
         let today = model.todayKey
         let current = DailyFormat.calendar.component(.weekday, from: DailyFormat.date(today)) - 1
-        let date = DailyFormat.calendar.date(byAdding: .day, value: (dow - current + 7) % 7, to: DailyFormat.date(today)) ?? Date()
+        let date = DailyFormat.calendar.date(byAdding: .day, value: (dow - current + 7) % 7, to: DailyFormat.date(today)) ?? DailyClock.now
         let scheduled = model.engine.day(DailyFormat.key(date))?.blocks ?? []
         List {
             Section {
@@ -307,7 +307,7 @@ struct MealsView: View {
                     ForEach(meal.rows, id: \.self) { Text($0).font(.subheadline) }
                     ForEach(meal.dishes, id: \.self) { id in
                         if let d = dishes.first(where: { $0.id == id }) {
-                            NavigationLink { DishView(d: d) } label: { Label(d.steps.isEmpty ? "Інгредієнти і відомості" : "Як приготувати", systemImage: "frying.pan") }
+                            NavigationLink { DishView(d: d) } label: { Label(d.steps.isEmpty ? "Склад страви" : "Як приготувати", systemImage: "frying.pan") }
                         }
                     }
                     if meal.go { Label("Взяти з собою в коледж", systemImage: "bag").font(.footnote) }
@@ -328,12 +328,12 @@ struct MealsView: View {
                 }
             }
             if let n = m?.note, !n.isEmpty { Section { Text(n).font(.footnote).foregroundStyle(.secondary) } }
-            Section("Meal prep і довідка") {
+            Section("Рецепти й зберігання") {
                 NavigationLink { DishListView() } label: { Label("Усі страви й заготовки", systemImage: "list.bullet") }
                 NavigationLink { MealSafetyView() } label: { Label("Зберігання та безпека", systemImage: "thermometer.snowflake") }
             }
         }
-        .navigationTitle("Харчування")
+        .navigationTitle("Меню тижня").navigationBarTitleDisplayMode(.inline)
     }
     private func fmt(_ x: Double) -> String { x == x.rounded() ? String(Int(x)) : String(format: "%.1f", x) }
 }
@@ -414,12 +414,13 @@ struct ShopView: View {
                         }
                     }
                     .buttonStyle(.plain)
+                    .contextMenu { Button(it.have ? "Немає вдома" : "Є вдома", systemImage: "house") { model.engine.shopMark(it.id, "have"); model.changed() } }
                     .swipeActions { Button(it.have ? "Немає" : "Є вдома") { model.engine.shopMark(it.id, "have"); model.changed() } }
                 }
             } footer: { Text("Список на тиждень за раціоном. Свайп ліворуч — «є вдома».") }
             Section { Button("Почати новий тиждень", role: .destructive) { model.engine.shopReset(); model.changed("Список скинуто") } }
         }
-        .navigationTitle("Покупки")
+        .navigationTitle("Покупки").navigationBarTitleDisplayMode(.inline)
     }
 }
 
@@ -442,7 +443,7 @@ struct CollegeView: View {
                 Section(weekdayNames[d]) {
                     ForEach(Array(L.enumerated()), id: \.offset) { _, l in
                         HStack {
-                            Text((l["s"] as? String ?? "") + "–" + (l["e"] as? String ?? "")).font(.subheadline.monospacedDigit()).frame(width: 100, alignment: .leading)
+                            Text((l["s"] as? String ?? "") + "–" + (l["e"] as? String ?? "")).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
                             let code = l["name"] as? String ?? ""
                             VStack(alignment: .leading) { Text(code).font(.subheadline.weight(.medium)); if let n = names[code] { Text(n).font(.caption).foregroundStyle(.secondary) } }
                         }
@@ -528,7 +529,7 @@ struct CollegeDayEditor: View {
 
 struct TransportView: View {
     @EnvironmentObject var model: AppModel
-    @State private var key = DailyFormat.key(Date())
+    @State private var key = DailyFormat.key(DailyClock.now)
     var body: some View {
         let _ = model.tick
         let d = model.engine.day(key)
@@ -540,15 +541,7 @@ struct TransportView: View {
             if legs.isEmpty { Section { Text("Цього дня поїздок до коледжу немає.").foregroundStyle(.secondary) } }
             ForEach(legs) { b in
                 Section(b.title) {
-                    ForEach(Array(b.steps.enumerated()), id: \.offset) { _, s in
-                        HStack(alignment: .top, spacing: 12) {
-                            Text(DailyFormat.hmMin(Int(s.s))).font(.subheadline.monospacedDigit()).frame(width: 46, alignment: .leading)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(s.t).font(.subheadline.weight(.medium))
-                                if !s.sub.isEmpty { Text(s.sub).font(.caption).foregroundStyle(.secondary) }
-                            }
-                        }
-                    }
+                    ForEach(Array(b.steps.enumerated()), id: \.offset) { _, s in LegRow(s: s) }
                 }
             }
             if let w = d?.warn, !w.isEmpty { Section { ForEach(w, id: \.self) { Label($0, systemImage: "exclamationmark.triangle").font(.footnote) } } }
@@ -617,7 +610,7 @@ struct SessionsView: View {
                     }
                 }
             } footer: {
-                Text(kind == "gym" ? "Тренування: назва, час і відмітка «Закінчив тренування». Вправ і таймерів у Daily немає." : "Урок іспанської з підготовкою за 15 хв.")
+                Text(kind == "gym" ? "Це звичайний тиждень. Канікули й практика мають власний час. Підходи й вага лишаються у Strong." : "Це звичайний тиждень. Канікули мають власний час уроку.")
             }
             Section {
                 Toggle("Також у канікули та вихідні", isOn: Binding(get: { model.engine.bool(kind + ".onOffDays") }, set: { model.set(kind + ".onOffDays", $0) }))

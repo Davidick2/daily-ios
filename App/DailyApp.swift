@@ -18,7 +18,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         let block = response.notification.request.content.userInfo["block"] as? String ?? ""
         guard !block.isEmpty else { return }
         let expectedKey = response.notification.request.content.userInfo["key"] as? String ?? ""
-        guard expectedKey.isEmpty || expectedKey == DailyFormat.key(Date()) else { return }
+        guard expectedKey.isEmpty || expectedKey == DailyFormat.key(DailyClock.now) else { return }
         let e = Engine.shared
         e.refreshIfNeeded()
         switch response.actionIdentifier {
@@ -26,6 +26,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         case "snooze": e.applyAction(ActionSpec(id: "snooze", arg: block, n: 10))
         default: return
         }
+        LiveActivityManager.shared.update()
+        NotificationCenter.default.post(name: .dailyChanged, object: nil)
         await NotificationScheduler.shared.sync()
     }
 }
@@ -35,6 +37,12 @@ struct DailyApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) var delegate
     @StateObject private var model = AppModel()
     @Environment(\.scenePhase) private var phase
+
+    init() {
+        #if targetEnvironment(simulator)
+        Fixture.installIfAsked()
+        #endif
+    }
 
     var body: some Scene {
         WindowGroup {
@@ -50,9 +58,8 @@ struct DailyApp: App {
                 .task {
                     #if targetEnvironment(simulator)
                     let arguments = ProcessInfo.processInfo.arguments
-                    if !arguments.contains("--daily-visual-test") {
-                        _ = await NotificationScheduler.shared.requestAuthorization()
-                    } else if let index = arguments.firstIndex(of: "--daily-tab"),
+                    if !arguments.contains("--daily-visual-test") { _ = await NotificationScheduler.shared.requestAuthorization() }
+                    if let index = arguments.firstIndex(of: "--daily-tab"),
                               arguments.indices.contains(index + 1), let tab = AppTab(rawValue: arguments[index + 1]) {
                         model.tab = tab
                     }
@@ -60,9 +67,18 @@ struct DailyApp: App {
                     _ = await NotificationScheduler.shared.requestAuthorization()
                     #endif
                     model.refresh()
+                    // Дозвіл на сповіщення міг з'явитися щойно: чергу треба зібрати ще раз.
+                    await NotificationScheduler.shared.sync()
+                    DailyPerf.shared.launchMs = Int(Date().timeIntervalSince(DailyPerf.shared.started) * 1000)
+                    #if targetEnvironment(simulator)
+                    PerfLog.start()
+                    #endif
                 }
         }
-        .onChange(of: phase) { _, p in if p == .active { model.refresh() } }
+        .onChange(of: phase) { _, p in
+            if p == .active { model.refresh() }
+            if p == .background { model.pause() }
+        }
     }
 }
 
@@ -77,6 +93,7 @@ struct DailyShortcuts: AppShortcutsProvider {
 
 struct RootView: View {
     @EnvironmentObject var model: AppModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let _ = model.tick
@@ -97,7 +114,8 @@ struct RootView: View {
                     .transition(.move(edge: .top).combined(with: .opacity))
             }
         }
-        .animation(.snappy, value: model.toast)
+        .animation(reduceMotion ? nil : .snappy, value: model.toast)
+        .sheet(isPresented: Binding(get: { !model.conflicts.isEmpty }, set: { if !$0 { model.conflicts = [] } })) { ConflictSheet() }
         .sensoryFeedback(.success, trigger: model.haptic)
     }
 }
