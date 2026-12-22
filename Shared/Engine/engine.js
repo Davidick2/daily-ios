@@ -7,13 +7,15 @@ function DailyEngine() {
     meal: ['Їжа', 'fork.knife'], pack: ['Збори', 'backpack'], transport: ['Дорога', 'bus'], car: ['Дорога', 'car'],
     college: ['Коледж', 'graduationcap'], spanish: ['Іспанська', 'character.book.closed'], gym: ['Тренування', 'dumbbell'],
     home: ['Дім', 'house'], study: ['Навчання', 'book'], free: ['Вільний час', 'cup.and.saucer'], shopping: ['Закупівля', 'cart'],
-    mealprep: ['Meal Prep', 'frying.pan'], work: ['Практика', 'briefcase'], walk: ['Дорога', 'figure.walk'], prep: ['На завтра', 'checklist'], sleep: ['Сон', 'moon'], custom: ['Подія', 'calendar']
+    mealprep: ['Заготовки', 'frying.pan'], cook: ['Кухня', 'frying.pan'], work: ['Практика', 'briefcase'], walk: ['Дорога', 'figure.walk'], prep: ['На завтра', 'checklist'], sleep: ['Сон', 'moon'], custom: ['Подія', 'calendar']
   };
   const STATUS = { planned: 'Заплановано', now: 'Зараз', done: 'Виконано', overdue: 'Прострочено', skipped: 'Пропущено', moved: 'Перенесено', cancelled: 'Скасовано', past: 'Минуло', ask: 'Уточнити' };
   const FLAGS = { noCollege: 'Не йду в коледж', noGym: 'Не йду в зал', noSpanish: 'Іспанська скасована', noWork: 'Без практики', sick: 'Хворію', car: 'Їду автомобілем', holiday: 'Вихідний / свято' };
 
   // ---------- час ----------
   const m = s => { const p = String(s).split(':'); return +p[0] * 60 + +(p[1] || 0); };
+  // «об 11:50», але «о 12:00».
+  const atT = x => (Math.floor(((x % 1440) + 1440) % 1440 / 60) === 11 ? 'об ' : 'о ') + hm(x);
   const p2 = n => String(n).padStart(2, '0');
   const hm = x => { x = ((Math.round(x) % 1440) + 1440) % 1440; return p2(Math.floor(x / 60)) + ':' + p2(x % 60); };
   const clock = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Madrid', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
@@ -63,7 +65,18 @@ function DailyEngine() {
   // ---------- періоди: практика ----------
   // cfg.periods.<id> = { kind: 'work', from, to, back, days, start, end, walkTo, walkBack, spare, ... }.
   // Період має перевагу над навчальним тижнем, а виняток на конкретну дату — над періодом.
-  const offAt = (db, key) => (db.cfg.calendar.off || []).find(o => key >= o.from && key <= o.to);
+  // Свято всередині канікул не змінює їхнього режиму: діапазон канікул має перевагу.
+  const offAt = (db, key) => { const L = (db.cfg.calendar.off || []).filter(o => key >= o.from && key <= o.to); return L.find(o => o.kind === 'vacation') || L[0]; };
+  // ---------- шаблони канікул ----------
+  // cfg.templates.<id> = { name, wake, bed, lead, gym, spanish, meals, chores, steps, free }: повний план дня за днями тижня.
+  // cfg.offPlan[<перший день діапазону>] = { tpl, set }: який шаблон діє в діапазоні та що змінено лише для нього.
+  // Єдине місце, де за датою визначається шаблон. Без прив'язки діапазон живе за звичайним вихідним графіком.
+  const byDow = (v, dow) => (isObj(v) ? (v[dow] != null ? v[dow] : v.all) : v);
+  function tplAt(db, key) {
+    const o = offAt(db, key); if (!o || o.kind !== 'vacation') return null;
+    const p = (db.cfg.offPlan || {})[o.from], t = p && p.tpl && (db.cfg.templates || {})[p.tpl]; if (!t || workFor(db, key)) return null;
+    const x = p.set && Object.keys(p.set).length ? merge(t, p.set) : Object.assign({}, t); x.id = p.tpl; x.range = o; return x;
+  }
   const workPeriods = db => Object.keys(db.cfg.periods || {}).map(id => Object.assign({ id }, db.cfg.periods[id])).filter(p => p.kind === 'work' && !p.off && p.from && p.to).sort((a, b) => (a.from < b.from ? -1 : 1));
   const periodAt = (db, key) => workPeriods(db).find(p => key >= p.from && key <= p.to) || null;
   // День між останньою зміною та поверненням до навчання.
@@ -98,19 +111,20 @@ function DailyEngine() {
     return { key, dow, kind, label, flags: f, college, offDay, weekend: dow === 0 || dow === 6, work: !!W, period: P ? P.id : '' };
   }
   function session(db, key, what) {
-    const i = dayInfo(db, key), c = db.cfg[what], ov = (dayS(db, key).over || {})[what], W = workFor(db, key), base = c.sessions[i.dow];
+    const i = dayInfo(db, key), c = db.cfg[what], ov = (dayS(db, key).over || {})[what], W = workFor(db, key), T = tplAt(db, key), base = T ? (T[what] || {})[i.dow] : c.sessions[i.dow];
     // У дні практики заняття може мати свій час, звичайний шаблон при цьому не змінюється.
     const s = ov || (W && base && W.p[what] && W.p[what][i.dow]) || base;
     if (!s) return null;
     if (what === 'gym' && (i.flags.noGym || i.flags.sick)) return null;
     if (what === 'spanish' && i.flags.noSpanish) return null;
-    if (i.offDay && !c.onOffDays) return null;
+    if (i.offDay && !T && !ov && !c.onOffDays) return null;
     return { s: m(s[0]), e: m(s[1]), name: s[2] || (base && base[2]) || (what === 'gym' ? 'Тренування' : ''), own: !!ov };
   }
   // Час їжі залежить від режиму дня: шаблон практики, вихідного буднього дня або навчального тижня.
   function menuFor(db, key) {
-    const i = dayInfo(db, key), W = workFor(db, key), T = W ? W.p.meals : i.offDay && !i.weekend ? (db.cfg.offDay || {}).meals : null, t = (T || {})[i.dow] || {};
-    let n = 0; return (db.cfg.meals.menu[i.dow] || []).map(x => { const slot = x.slot || (x.role === 'snack' ? 'snack' + ++n : x.role); return Object.assign({}, x, { slot }, t[slot] ? { t: t[slot] } : {}, W || i.offDay ? { go: false } : {}); });
+    const i = dayInfo(db, key), W = workFor(db, key), Q = tplAt(db, key), T = Q ? Q.meals : W ? W.p.meals : i.offDay && !i.weekend ? (db.cfg.offDay || {}).meals : null, t = (T || {})[i.dow] || {};
+    // Час береться за стравою, далі за прийомом їжі й лише потім за роллю: перестановка в меню не плутає порції.
+    let n = 0; return (db.cfg.meals.menu[i.dow] || []).map(x => { const slot = x.slot || (x.role === 'snack' ? 'snack' + ++n : x.role); const own = (x.d || []).map(id => t[id]).find(Boolean) || t[x.id] || t[slot]; return Object.assign({}, x, { slot }, own ? { t: own } : {}, W || i.offDay ? { go: false } : {}); });
   }
   function lessons(db, key) {
     const i = dayInfo(db, key); if (!i.college) return null;
@@ -259,14 +273,14 @@ function DailyEngine() {
   }
   function alarmText(db, key) {
     const a = alarmPlan(db, addDays(key || keyOf(new Date()), 1)), r = db.state.alarm;
-    if (a.wake == null) return 'Завтра без будильника';
+    if (a.wake == null) return 'Підйом завтра ' + atT(a.plan) + ', нагадування вимкнено';
     return 'Будильник ' + hm(a.wake) + (r && r.date === a.date && r.ok ? ', підтверджено' : ': перевір у Годиннику');
   }
 
   // ---------- підйом ----------
   function wakeFor(db, key) {
-    const i = dayInfo(db, key), W = db.cfg.week.wake, d = dayS(db, key), off = i.offDay && !i.weekend, wk = workFor(db, key);
-    const base = m(off ? W.off : W[i.dow]), out = { base, wake: base, rec: base, leave: null, short: false, off };
+    const i = dayInfo(db, key), W = db.cfg.week.wake, d = dayS(db, key), T = tplAt(db, key), off = !!T || (i.offDay && !i.weekend), wk = workFor(db, key);
+    const base = m((T && byDow(T.wake, i.dow)) || (off && !i.weekend ? W.off : W[i.dow])), out = { base, wake: base, rec: base, leave: null, short: false, off, src: T ? 'template' : off ? 'off' : 'week' };
     const r = db.cfg.week.routineMin + ((db.cfg.week.hairWashDays || []).includes(i.dow) ? db.cfg.week.hairWashExtra : 0);
     if (i.college) {
       out.leave = i.flags.car ? lessons(db, key).s - db.cfg.transport.carMin - db.cfg.transport.carSpare : planOut(db, key).leave;
@@ -279,33 +293,60 @@ function DailyEngine() {
     // Практика: підйом рахується від часу виходу, тож зміна дороги чи запасу зсуває й підйом.
     if (wk) {
       const p = wk.p, n = (x, z) => (x == null ? z : +x), wash = (db.cfg.week.hairWashDays || []).includes(i.dow) ? db.cfg.week.hairWashExtra : 0;
-      out.leave = wk.leave; out.off = false;
+      out.leave = wk.leave; out.off = false; out.src = 'period';
       out.base = out.rec = out.wake = p.wake ? m(p.wake) : wk.leave - n(p.pack, 10) - n(p.breakfast, 15) - n(p.routine, 30) - wash;
     }
-    if (d.wake) out.wake = m(d.wake);
+    out.plan = out.wake;
+    if (d.wake) { out.wake = m(d.wake); out.src = 'date'; }
     return out;
   }
   // Час сну залежить від завтрашнього дня: перед коледжем або першою зміною — раніше.
-  function bedFor(db, key) {
+  // Година після опівночі (00:00–05:59) належить цьому ж вечору: 00:30 → 1470.
+  const late = x => (x < 360 ? x + 1440 : x);
+  const bedFor = (db, key) => late(bedInfo(db, key).bed);
+  function bedInfo(db, key) {
+    const r = (v, src) => ({ bed: m(v), src }), T = tplAt(db, key);
     const B = db.cfg.week.bed, i = dayInfo(db, key), n = dayInfo(db, addDays(key, 1)), W = workFor(db, key), ov = (dayS(db, key).over || {}).bed;
-    if (ov) return m(ov);
-    if (W) return m(n.college ? B[i.dow] : W.p.bed || B.off);
-    return m((i.offDay || i.weekend) && !n.college && !n.work && i.dow !== 6 ? B.off : B[i.dow]);
+    if (ov) return r(ov, 'date');
+    if (W) return n.college || !W.p.bed ? r(n.college ? B[i.dow] : B.off, 'week') : r(W.p.bed, 'period');
+    // Останній вечір канікул перед парами чи зміною — уже за звичайним тижнем.
+    if (T && byDow(T.bed, i.dow) && !n.college && !n.work) return r(byDow(T.bed, i.dow), 'template');
+    return (i.offDay || i.weekend) && !n.college && !n.work && i.dow !== 6 ? r(B.off, 'off') : r(B[i.dow], 'week');
   }
   function alarmPlan(db, key) {
     const i = dayInfo(db, key), w = wakeFor(db, key), A = db.cfg.alarms, lab = A.labels[i.dow], labels = [...new Set(Object.values(A.labels))];
     const ov = dayS(db, key).wake, silent = w.off && !A.offDayAlarm && !ov, same = !silent && w.wake === m(db.cfg.week.wake[i.dow]);
     const once = !silent && !same ? hm(w.wake) : '';
-    return { date: key, day: DAYS[i.dow], on: labels.filter(x => x !== lab || same), off: same ? [] : [lab], once, onceLabel: A.onceLabel, wake: silent ? null : w.wake, recommended: hm(w.rec), expect: same ? lab : once ? A.onceLabel : '', reason: i.label };
+    return { date: key, day: DAYS[i.dow], on: labels.filter(x => x !== lab || same), off: same ? [] : [lab], once, onceLabel: A.onceLabel, wake: silent ? null : w.wake, plan: w.wake, recommended: hm(w.rec), expect: same ? lab : once ? A.onceLabel : '', reason: i.label };
   }
 
+  // Вечірня рутина ділить обраний час пропорційно: остання справа завжди закінчується рівно в час сну.
+  const EVE = [15, 10, 10, 10];
+  function evening(lead) {
+    const L = Math.max(8, Math.round(lead)), sum = EVE.reduce((a, b) => a + b), g = L >= 60 ? 5 : 1; let c = 0, p = 0;
+    return EVE.map((x, i) => { c += x; const e = i === 3 ? L : Math.max(p + 1, Math.round(L * c / sum / g) * g), r = [p, e]; p = e; return r; });
+  }
+  const leadFor = (db, key) => { const ov = (dayS(db, key).over || {}).lead, T = tplAt(db, key); return +(ov || (T && T.lead) || db.cfg.week.eveningLead) || 45; };
+
   // ---------- побудова дня ----------
+  // Готові дні можна запам'ятати, доки не змінилися дані: див. memo() і native.js.
+  let cache = null, builds = 0;
+  const memo = db => { cache = db ? { db, map: new Map() } : null; };
   function buildDay(db, key, now) {
+    if (!cache || cache.db !== db) return build(db, key, now);
+    const id = key + '|' + (now == null ? -1 : now), hit = cache.map.get(id); if (hit) return hit;
+    if (cache.map.size > 120) cache.map.clear();
+    const D = build(db, key, now); cache.map.set(id, D); return D;
+  }
+  function build(db, key, now) {
+    builds++;
     const C = db.cfg, i = dayInfo(db, key), d = dayS(db, key), S = d.b || {}, G = C.gym, out = [];
     if (now == null) now = -1;
     const closed = id => S[id] && ['done', 'skipped', 'cancelled'].includes(S[id].st);
     const add = (id, cat, title, s, e, type, x) => { const b = Object.assign({ id, cat, title, s, e, type, items: [], sub: '' }, x || {}); b.s0 = s; if (b.ord == null) b.ord = s; out.push(b); return b; };
-    const w = wakeFor(db, key), wash = (C.week.hairWashDays || []).includes(i.dow), menu = menuFor(db, key), W = workFor(db, key), PW = W && W.p, ov = d.over || {}, conf = d.conf || {}, asks = [];
+    const w = wakeFor(db, key), wash = (C.week.hairWashDays || []).includes(i.dow), menu = menuFor(db, key), W = workFor(db, key), PW = W && W.p, ov = d.over || {}, conf = d.conf || {}, asks = [], T = tplAt(db, key), CH = (T && T.chores) || C.chores, notes = (C.notes || {})[key] || {};
+    const steps = ((T && T.steps) || []).filter(x => (x.days || [0, 1, 2, 3, 4, 5, 6]).includes(i.dow) && !x.off).sort((a, b) => m(a.s) - m(b.s));
+    const put = (x, s, o) => add('st-' + x.id, x.cat || 'home', x.t, s, s + m(x.e) - m(x.s), 'flex', Object.assign({ items: x.items || [], sub: x.sub || '', soft: true, card: x.card || '' }, o));
     let wake = d.woke != null && d.woke >= 180 && d.woke < 900 ? d.woke : w.wake;
     const L = lessons(db, key), car = i.flags.car;
     let home = null, leave = null, arrive = null, pOut = null, pRet = null; const warn = [];
@@ -356,6 +397,8 @@ function DailyEngine() {
       mk('hair', 'hair', hairN, c, c += ht, hairI);
       if (br) { const s = Math.max(c, m(br.t)); meal(br, s, s + 25); }
     }
+    // Ланцюжок після залу в шаблоні: душ, приготування й обід рухаються разом із фактичним завершенням.
+    const tg = T && (T.gym || {})[i.dow], post = [];
     // Практика: дорога пішки, зміна, повернення. Час перерв не вигадується, доки його не вказано.
     const used = new Set();
     if (W) {
@@ -437,10 +480,16 @@ function DailyEngine() {
       sp = null;
     }
     const spAsk = sp && !sp.own && !conf.spanish ? needs(db, key, 'spanish') || (i.kind === 'holiday' && !i.flags.holiday ? { name: i.label } : null) : null;
-    if (spAsk) asks.push({ id: 'spanish', kind: 'confirm', title: 'Іспанська ' + hm(sp.s) + '–' + hm(sp.e), text: (spAsk.name ? spAsk.name + '. ' : '') + 'Підтвердь або пропусти це заняття.', s: hm(sp.s), e: hm(sp.e) });
+    if (spAsk) asks.push({ id: 'spanish', kind: 'confirm', title: 'Іспанська ' + hm(sp.s) + '–' + hm(sp.e), text: (spAsk.name ? spAsk.name + '. ' : '') + (spAsk.text ? spAsk.text + '. ' : '') + 'Підтвердь, зміни час або пропусти.', s: hm(sp.s), e: hm(sp.e) });
     // Обід
     const lu = menu.find(x => x.role === 'lunch' && !used.has(x.id));
-    if (lu) {
+    const gymOff = !gy || (S.gym && (S.gym.st === 'skipped' || S.gym.st === 'cancelled')), chain = !!tg && !gymOff && Math.abs(gy.e - m(tg[1])) <= 90;
+    if (chain) {
+      steps.filter(x => x.after === 'gym').forEach(x => post.push({ s: m(x.s), e: m(x.e), step: x }));
+      if (lu && m(lu.t) >= m(tg[1]) && m(lu.t) <= m(tg[1]) + 90) { post.push({ s: m(lu.t), e: m(lu.t) + 30, meal: lu }); used.add(lu.id); }
+      post.sort((a, b) => a.s - b.s);
+    }
+    if (lu && !used.has(lu.id)) {
       let s = m(lu.t), e;
       // Довге очікування ⟨metro⟩ після уроків, а вдома пізніше за обід: обід із собою в коледжі.
       const atCol = L && pRet && pRet.metro && !car && home != null && home + 3 > s && pRet.wait >= 40 && !d.ret && !(S.college && S.college.st === 'done');
@@ -457,9 +506,9 @@ function DailyEngine() {
       if (lb && lb.s < sp.s && lb.e > ps) { const q = lb.s - C.spanish.prepMin; if (home == null || q >= home) { ps = q; pe = lb.s; } else { ps = lb.e; pe = sp.s; } }
       if (home != null && ps < home) ps = home;
       if (pe - ps < C.spanish.prepMin && lb && lb.e >= sp.s - C.spanish.prepMin) warn.push('Обід після повернення скорочує підготовку до іспанської до ' + dur(Math.max(0, pe - ps)) + '. Урок лишається о ' + hm(sp.s) + '.');
-      if (pe - ps >= 3) add('sp-prep', 'spanish', 'Підготовка до іспанської', ps, pe, 'flex', { items: C.spanish.items, sub: 'Урок о ' + hm(sp.s) });
+      if (pe - ps >= 3) add('sp-prep', 'spanish', 'Підготовка до іспанської', ps, pe, 'flex', { items: C.spanish.items, sub: 'Урок ' + atT(sp.s), soft: !!T });
       if (home != null && home > sp.s - 5) warn.push('Іспанська о ' + hm(sp.s) + ', а вдома ≈ ' + hm(home) + '. Дорога додому перетинається з уроком.');
-      const sd = S.spanish; add('spanish', 'spanish', 'Іспанська', sp.s, sd && sd.st === 'done' ? Math.max(sp.s, Math.min(sp.e, sd.at)) : sp.e, 'fixed', { quiet: true, big: true, ask: !!spAsk, sub: spAsk ? 'Свято: підтвердь заняття' : '' });
+      const sd = S.spanish; add('spanish', 'spanish', 'Іспанська', sp.s, sd && sd.st === 'done' ? Math.max(sp.s, Math.min(sp.e, sd.at)) : sp.e, 'fixed', { quiet: true, big: true, ask: !!spAsk, sub: spAsk ? spAsk.text || 'Свято: підтвердь заняття' : '' });
     }
     // Тренування
     let gymEnd = null;
@@ -467,8 +516,8 @@ function DailyEngine() {
       const g = S.gym || {}, off = g.st === 'skipped' || g.st === 'cancelled', done = g.st === 'done';
       const ps = gy.s - G.walkMin - G.prepMin;
       if (home != null && !off && gy.s > home - 240 && home > gy.s - G.walkMin && (!W || gy.s >= W.e)) warn.push('Тренування о ' + hm(gy.s) + ', а вдома ≈ ' + hm(home) + '. Перенеси зал або вийди одразу.');
-      add('gym-prep', 'gym', 'Збори до залу', ps, gy.s - G.walkMin, 'flex', { items: G.items, sub: gy.name + ' о ' + hm(gy.s) + ', вихід о ' + hm(gy.s - G.walkMin), hide: off, leave: gy.s - G.walkMin, until0: gy.s - G.walkMin });
-      add('gym-go', 'gym', 'До залу', gy.s - G.walkMin, gy.s, 'flex', { sub: G.place + ', ' + G.walkMin + ' хв', items: [gy.name + ' о ' + hm(gy.s)], hide: off, until0: gy.s });
+      add('gym-prep', 'gym', 'Збори до залу', ps, gy.s - G.walkMin, 'flex', { items: G.items, sub: gy.name + ' ' + atT(gy.s) + ', вихід ' + atT(gy.s - G.walkMin), hide: off, leave: gy.s - G.walkMin, until0: gy.s - G.walkMin });
+      add('gym-go', 'gym', 'До залу', gy.s - G.walkMin, gy.s, 'flex', { sub: G.place + ', ' + G.walkMin + ' хв', items: [gy.name + ' ' + atT(gy.s)], hide: off, until0: gy.s });
       const limit = gy.e + 150, over = !done && !off && now > gy.e && now < limit;
       const endAt = done ? Math.max(g.at, gy.s) : over ? now : gy.e;
       add('gym', 'gym', gy.name, gy.s, done ? endAt : Math.max(gy.e, endAt), 'manual', { place: G.place, planEnd: gy.e, over, limit, big: true, until: limit });
@@ -477,10 +526,15 @@ function DailyEngine() {
         add('gym-home', 'home', 'Повернутися додому', endAt, h, 'flex', { sub: G.walkMin + ' хв', items: ['Душ', 'Далі їжа'], group: 'post', ord: gy.e });
         add('shower', 'hygiene', 'Душ', h, q, 'flex', { items: ['Прийняти душ', 'Чистий одяг'], group: 'post', ord: gy.e + G.walkMin });
         // Перекус, що припадає на тренування, стає після душу; вечеря зсувається разом із завершенням залу.
-        const planQ = gy.e + G.walkMin + G.showerMin, delta = endAt - gy.e; let c = q;
+        const planQ = gy.e + G.walkMin + G.showerMin, delta = endAt - gy.e; let c = q, p0 = tg ? m(tg[1]) + G.walkMin + G.showerMin : 0, o0 = planQ;
+        post.forEach(x => {
+          const gap = Math.max(0, x.s - p0), len = x.e - x.s; c += gap; o0 += gap;
+          if (x.step) put(x.step, c, { group: 'post', ord: o0 }); else meal(x.meal, c, c + len, { group: 'post', dep: 'lunch', ord: o0 });
+          c += len; o0 += len; p0 = x.e;
+        });
         menu.filter(x => x.role === 'snack' && !used.has(x.id) && !out.some(b => b.id === 'meal-' + x.id) && m(x.t) >= ps && m(x.t) <= planQ + 5).forEach(x => { meal(x, c, c + 15, { group: 'post', ord: planQ }); c += 15; });
         const dn = menu.find(x => x.role === 'dinner'); if (dn && gy.s > 840) { const t = Math.max(planQ, m(dn.t)), s = Math.max(c, t + delta); meal(dn, s, s + 30, { group: 'post', dep: 'dinner', ord: t, keep: true }); }
-        const lb = out.find(b => b.dep === 'lunch'); if (lb && lb.s < q && lb.s >= gy.s) { lb.s = q; lb.e = q + 30; }
+        const lb = out.find(b => b.dep === 'lunch'); if (lb && !chain && lb.s < q && lb.s >= gy.s) { lb.s = q; lb.e = q + 30; }
       }
     }
     // Решта їжі
@@ -491,27 +545,53 @@ function DailyEngine() {
       // Фруктовий перекус без страви не зсуває інші справи (напр. збори в зал).
       meal(x, s, s + (x.role === 'dinner' ? 30 : 15), x.go && L ? { over: true, atCollege: true, sub: 'Після уроків, дорогою до зупинки' } : { over: x.role === 'snack' && !(x.d || []).length });
     });
+    // Дрібні справи шаблону: підготовка до заняття рухається разом із ним і зникає після скасування.
+    steps.forEach(x => {
+      if (out.some(b => b.id === 'st-' + x.id)) return;
+      const on = x.before && (x.before === 'gym' ? (gymOff ? null : gy) : sp), base = x.before && ((T[x.before] || {})[i.dow] || [])[0];
+      if (x.before) {
+        if (!on) return; const n = m(x.e) - m(x.s), lim = on.s - (x.before === 'gym' ? G.walkMin + G.prepMin : C.spanish.prepMin); let s = on.s + (base ? m(x.s) - m(base) : -30);
+        // Коли заняття перенесли на час перекусу, повторення стає перед ним, а не витісняє збори.
+        const q = out.find(b => b.meal && b.s < s + n && b.e > s); if (q) s = q.s - n;
+        put(x, s, { until0: s + n <= lim ? lim : on.s, lead: x.before }); return;
+      }
+      put(x, m(x.s));
+    });
     // Закупівля і Meal Prep
     if (!i.flags.sick) {
-      const a = C.chores.shopping; if (a.day === i.dow) { const lb = out.find(b => b.dep === 'lunch'), s = Math.max(m(a.start), lb ? lb.e : 0); add('shopping', 'shopping', 'Закупівля на тиждень', s, S.shopping && S.shopping.st === 'done' ? Math.max(s, S.shopping.at) : s + m(a.end) - m(a.start), 'manual', { sub: a.stores.join(', '), items: shopList(db, key).filter(x => !x.have && !x.bought).slice(0, 4).map(x => x.text), until: 1290 }); }
-      const p = C.chores.mealprep; if (p.day === i.dow) { const st = (S.mealprep || {}).step || 0; add('mealprep', 'mealprep', 'Meal Prep', m(p.start), S.mealprep && S.mealprep.st === 'done' ? Math.max(m(p.start), S.mealprep.at) : Math.max(m(p.end), m(p.end) + ((S.mealprep || {}).ext || 0)), 'manual', { items: p.steps.slice(st, st + 4), sub: 'Етап ' + (st + 1) + ' з ' + p.steps.length, stepN: st, until: 1260 }); menu.forEach(x => { const b = out.find(q => q.id === 'meal-' + x.id); if (b && b.s >= m(p.start) && b.s < m(p.end)) b.over = true; }); }
+      const a = CH.shopping || {}; if (a.day === i.dow) { const lb = out.find(b => b.dep === 'lunch'), s = Math.max(m(a.start), lb ? lb.e : 0); add('shopping', 'shopping', a.title || 'Закупівля на тиждень', s, S.shopping && S.shopping.st === 'done' ? Math.max(s, S.shopping.at) : s + m(a.end) - m(a.start), 'manual', { sub: (a.stores || C.chores.shopping.stores).join(', '), items: shopList(db, key).filter(x => !x.have && !x.bought).slice(0, 4).map(x => x.text), until: 1290 }); }
+      const p = Object.assign({}, C.chores.mealprep, CH.mealprep || { day: -1 }); if (p.day === i.dow) { const st = (S.mealprep || {}).step || 0; add('mealprep', 'mealprep', p.title || 'Meal Prep', m(p.start), S.mealprep && S.mealprep.st === 'done' ? Math.max(m(p.start), S.mealprep.at) : Math.max(m(p.end), m(p.end) + ((S.mealprep || {}).ext || 0)), 'manual', { items: p.steps.slice(st, st + 4), sub: 'Етап ' + (st + 1) + ' з ' + p.steps.length, stepN: st, until: 1260 }); menu.forEach(x => { const b = out.find(q => q.id === 'meal-' + x.id); if (b && b.s >= m(p.start) && b.s < m(p.end)) { b.over = true; b.pause = p.title || 'Meal Prep'; } }); }
     }
     // Власні події
     (db.state.events || []).filter(x => evOn(x, key)).forEach(x => add('ev-' + x.id, 'custom', x.name, m(x.s), m(x.e), 'fixed', { sub: x.place || '', items: x.note ? [x.note] : [] }));
     // Вечір
-    const bed = bedFor(db, key), sh = bed - C.week.eveningLead, showered = (S.shower && S.shower.st === 'done') || (gy && S.shower === undefined && gymEnd != null && !closed('shower') && S.gym && S.gym.st === 'done' && now > gymEnd + G.walkMin + G.showerMin);
+    const bed = bedFor(db, key), lead = leadFor(db, key), eve = Math.min(1440, bed), sh = eve - lead, Z = evening(lead), at = n => [sh + Z[n][0], sh + Z[n][1]], showered = (S.shower && S.shower.st === 'done') || (gy && S.shower === undefined && gymEnd != null && !closed('shower') && S.gym && S.gym.st === 'done' && now > gymEnd + G.walkMin + G.showerMin);
     const nx = addDays(key, 1), ni = dayInfo(db, nx), nuni = ni.college ? C.college.uniform[ni.dow] : false;
     const ev = (id, cat, title, s, e, items) => add(id, cat, title, s, e, 'flex', { items, group: 'pm' });
     const nw0 = workFor(db, nx), nfood = nw0 ? menuFor(db, nx).filter(x => x.slot === 'snack1' || x.slot === 'lunch').map(x => mealInfo(db, nx, x).title) : [], tail = careList(db, 'tomorrow');
     const nask = nw0 && needs(db, nx, 'work') && !(dayS(db, nx).conf || {}).work ? [needs(db, nx, 'work').text || 'Уточнити зміну'] : [];
-    ev('prep', 'prep', nw0 ? 'Підготовка до практики' : ni.college ? 'Підготовка до коледжу' : 'Підготовка до завтра', sh, sh + 15, nw0 ? [tomorrowLine(db, nx)].concat(nask, nfood.length ? ['Їжа із собою: ' + nfood.join('; ')] : [], nw0.p.tomorrow || tail.slice(1)) : (ni.college ? [tomorrowLine(db, nx)].concat(tail.slice(1)) : ['Одяг на завтра'].concat(tail.slice(2))).concat(nuni ? ['Форма та ножі'] : nuni === null ? ['Форма та ножі, якщо практика'] : []));
-    ev('hyg-pm', 'hygiene', 'Вечірня гігієна', sh + 15, sh + 25, careList(db, 'hygienePM', { showered }));
-    ev('face-pm', 'face', 'Вечірній догляд', sh + 25, sh + 35, careList(db, 'facePM'));
-    ev('presleep', 'sleep', 'Підготовка до сну', sh + 35, bed, careList(db, 'presleep', { key }));
+    // У канікули «на завтра» збираються речі саме до завтрашнього заняття.
+    const ng = session(db, nx, 'gym'), ns = session(db, nx, 'spanish'), restT = T && !nw0 && !ni.college;
+    const restI = restT ? [tomorrowLine(db, nx)].concat(ng ? ['Речі до залу: ' + G.items.slice(0, 3).join(', ').toLowerCase()] : ns ? ['Матеріали до іспанської'] : ['Одяг на завтра'], tail.slice(2), [alarmText(db, key)]) : null;
+    ev('prep', 'prep', nw0 ? 'Підготовка до практики' : ni.college ? 'Підготовка до коледжу' : 'Підготовка до завтра', ...at(0), restI ? restI : nw0 ? [tomorrowLine(db, nx)].concat(nask, nfood.length ? ['Їжа із собою: ' + nfood.join('; ')] : [], nw0.p.tomorrow || tail.slice(1), T ? [alarmText(db, key)] : []) : (ni.college ? [tomorrowLine(db, nx)].concat(tail.slice(1)) : ['Одяг на завтра'].concat(tail.slice(2))).concat(nuni ? ['Форма та ножі'] : nuni === null ? ['Форма та ножі, якщо практика'] : []));
+    // Скорочена рутина вмикається лише за вибором користувача: сама Daily кроків не прибирає.
+    if (ov.shortEve || C.week.eveningShort) {
+      ev('hyg-pm', 'hygiene', 'Коротка вечірня рутина', at(1)[0], at(2)[1], ['Почистити зуби та язик', 'Вмитися'].concat(careList(db, 'facePM').slice(-1)));
+    } else {
+      ev('hyg-pm', 'hygiene', 'Вечірня гігієна', ...at(1), careList(db, 'hygienePM', { showered }));
+      ev('face-pm', 'face', 'Вечірній догляд', ...at(2), careList(db, 'facePM'));
+    }
+    ev('presleep', 'sleep', 'Підготовка до сну', ...at(3), careList(db, 'presleep', { key }));
     const nw = alarmPlan(db, nx);
-    add('sleep', 'sleep', 'Сон', bed, 1440, 'fixed', { quiet: true, sub: nw.wake == null ? 'Завтра без будильника' : 'Підйом о ' + hm(nw.wake) });
-    add('night', 'sleep', 'Сон', 0, wake, 'fixed', { quiet: true, sub: 'Підйом о ' + hm(wake) });
+    add('sleep', 'sleep', 'Сон', bed, 1440, 'fixed', { quiet: true, sub: 'Підйом ' + atT(nw.plan) });
+    // Якщо вчорашній сон починається після опівночі, до нього лишається вільний час.
+    const pb = bedFor(db, addDays(key, -1)) - 1440;
+    add('night', 'sleep', 'Сон', pb > 0 && pb < wake ? pb : 0, wake, 'fixed', { quiet: true, sub: 'Підйом о ' + hm(wake) });
 
+    // Перенесення лише для цієї дати працює і для майбутніх днів.
+    const own = ov.at || {}; out.forEach(b => { if (own[b.id] && b.type !== 'fixed') { const x = m(own[b.id]) - b.s; b.s += x; b.e += x; b.ord += x; b.own = true; delete b.until0; if (b.until) b.until += x; } if (notes[b.id]) b.sub = b.sub ? b.sub + ' · ' + notes[b.id] : notes[b.id]; });
+    // У шаблоні закупи й заготовки не перекривають наступних справ: без відмітки вони лишаються в списку «не відмічено».
+    if (T) out.forEach(b => { if (b.id === 'shopping' || b.id === 'mealprep') b.until = b.e; });
     let R = out.filter(b => !b.hide && b.e > b.s);
     // Відкладання та зсув залежних гнучких справ
     R.forEach(b => { const x = S[b.id]; if (x && x.shift) { b.s += x.shift; b.e += x.shift; b.ord += x.shift; b.moved = true; } if (x && x.ext && b.id !== 'mealprep' && b.id !== 'gym') b.e += x.ext; });
@@ -528,7 +608,13 @@ function DailyEngine() {
     R = R.filter(b => b.e > b.s);
     // Рутина, що затягнулась, посуває початок сну, а не ховається під ним.
     const slp = R.find(b => b.id === 'sleep'), pm = R.filter(b => b.group === 'pm' && !closed(b.id)), last = pm.length ? Math.max(...pm.map(b => b.e)) : 0;
-    if (slp && last > slp.s && last < 1430) { slp.s = last; warn.push('Вечір затягнувся: сон ≈ ' + hm(last) + '.'); }
+    if (slp && last > slp.s) {
+      // Година сну зберігається: кроки, що лишилися, стають коротшими. Зсув лише тоді, коли місця справді немає.
+      pm.sort((a, b) => a.s - b.s); const from = Math.min(pm[0].s, now >= 0 ? Math.max(now, pm[0].s) : pm[0].s), room = slp.s - from, need = pm.reduce((a, b) => a + b.e - b.s, 0);
+      if (room >= pm.length * 2) { let c = from, k = 0; pm.forEach(b => { k += b.e - b.s; const e = from + Math.max(c - from + 1, Math.round(room * k / need)); b.s = c; b.e = c = e; }); }
+      else if (last < 1430) { slp.s = last; warn.push('Вечір затягнувся: сон ≈ ' + hm(last) + '.'); }
+    }
+    if (lead < 30 && !ov.shortEve && !C.week.eveningShort && !pm.some(b => S[b.id])) warn.push('На вечірню рутину лише ' + dur(lead) + '. У «Підйом і сон» можна обрати скорочену.');
     // Виконане раніше звільняє час; ланцюжок рутини переходить далі одразу.
     R.forEach(b => { const x = S[b.id]; if (x && x.st === 'done' && x.at != null && x.at < b.e) b.e = Math.max(b.s, x.at); });
     R.sort((a, b) => a.s - b.s || a.e - b.e);
@@ -539,14 +625,22 @@ function DailyEngine() {
     // Вільні проміжки
     const busy = R.filter(b => !b.pend && !(closed(b.id) && b.type !== 'x' && (S[b.id].st !== 'done'))).map(b => [b.s, b.e]).sort((a, b) => a[0] - b[0]);
     let c = 0; const gaps = []; busy.forEach(([s, e]) => { if (s > c) gaps.push([c, s]); c = Math.max(c, e); }); if (c < 1440) gaps.push([c, 1440]);
-    const ts = openTasks(db, key);
-    gaps.forEach(([s, e]) => { if (e - s < 1) return; if (ts.length && e - s >= 15 && s >= wake) R.push({ id: 'free' + s, cat: 'study', title: ts[0].title, s, e, type: 'flex', items: ts.slice(1, 4).map(taskLine), sub: ts[0].due ? 'До ' + shortDate(ts[0].due) : 'Можна зробити зараз', task: ts[0].id, gap: true }); else R.push({ id: 'free' + s, cat: 'free', title: 'Вільний час', s, e, type: 'flex', items: [], sub: 'До ' + hm(e), gap: true }); });
+    const ts = openTasks(db, key), free = ((T && T.free) || []).filter(x => (x.days || [0, 1, 2, 3, 4, 5, 6]).includes(i.dow));
+    gaps.forEach(([s, e]) => { if (e - s < 1) return; if (ts.length && e - s >= 15 && s >= wake) R.push({ id: 'free' + s, cat: 'study', title: ts[0].title, s, e, type: 'flex', items: ts.slice(1, 4).map(taskLine), sub: ts[0].due ? 'До ' + shortDate(ts[0].due) : 'Можна зробити зараз', task: ts[0].id, gap: true }); else { const h = free.map(x => [Math.min(e, m(x.e)) - Math.max(s, m(x.s)), x]).filter(x => x[0] > 0).sort((a, b) => b[0] - a[0])[0]; R.push({ id: 'free' + s, cat: 'free', title: 'Вільний час', s, e, type: 'flex', items: [], sub: 'До ' + hm(e), hint: h && s >= wake ? h[1].t : '', gap: true }); } });
     R.sort((a, b) => a.s - b.s || a.e - b.e);
+    // Суміжні кроки показуються однією карткою з часом кожного кроку.
+    const CARD = { wake: 'Ранок', 'hyg-am': 'Ранок', hair: 'Ранок', pack: 'Ранок', 'gym-prep': 'Тренування', 'gym-go': 'Тренування', gym: '', 'gym-home': 'Після залу', shower: 'Після залу', 'sp-prep': 'Підготовка до іспанської', prep: 'Вечір', 'hyg-pm': 'Вечір', 'face-pm': 'Вечір', presleep: 'Вечір' };
+    const cards = new Set(steps.map(x => x.card));
+    R.forEach(b => { if (b.gap || b.over) { b.card = ''; return; } if (b.meal) b.card = b.meal.role === 'breakfast' ? 'Ранок' : b.dep === 'lunch' && b.group === 'post' ? 'Після залу' : b.meal.role === 'lunch' && cards.has('Обід') ? 'Обід' : b.meal.role === 'dinner' && cards.has('Вечеря') ? 'Вечеря' : ''; else if (!b.card) b.card = CARD[b.id] || ''; });
     R.forEach(b => { b.st = b.pend ? 'ask' : status(b, S[b.id], now); b.at = S[b.id] && S[b.id].at; });
     if (pOut && pOut.tight) warn.unshift('Дорога впритул: у коледжі о ' + hm(pOut.arrive) + ', урок о ' + hm(pOut.start) + '. Час пішки приблизний.' + (pOut.earlier ? ' Рейс із запасом: вихід о ' + hm(pOut.earlier.leave) + ', підйом приблизно о ' + hm(pOut.earlier.leave - db.cfg.week.routineMin) + '.' : ''));
     if (pOut && pOut.late) warn.unshift('За розкладом запізнення ≈ ' + dur(pOut.late) + '.');
     if (L && ((pOut && pOut.stale && !pOut.byHand) || (pRet && pRet.stale && !pRet.user))) { const v = String(C.cityBus.validTo || ''); warn.push('Час автобусів не перевірено' + (v ? ': збережений розклад діє до ' + v.slice(8, 10) + '.' + v.slice(5, 7) + '.' + v.slice(0, 4) : '') + '. Звір рейс і за потреби виправ час виходу.'); R.forEach(b => { if (b.plan && b.plan.stale) b.sub = 'Час не перевірено'; }); }
-    return { key, info: i, blocks: R, wake: w, wakeAt: wake, out: pOut, ret: pRet, home, bed, warn, work: W, asks };
+    // Фіксовані заняття й події користувача не рухаються самі: накладання лише показується.
+    const fx = R.filter(b => (b.id === 'gym' || b.id === 'spanish' || b.cat === 'custom') && !b.pend && !closed(b.id)).sort((a, b) => a.s - b.s);
+    fx.forEach((b, n) => { const a = fx[n - 1]; if (a && b.s < (a.planEnd || a.e)) warn.push(b.title + ' ' + atT(b.s) + ' перетинається з «' + a.title + '» до ' + hm(a.planEnd || a.e) + '.'); });
+    Object.keys(notes).forEach(id => { if (R.some(b => b.id === id)) warn.push(notes[id]); });
+    return { key, info: i, blocks: R, lead, tpl: T, wake: w, wakeAt: wake, out: pOut, ret: pRet, home, bed, warn, work: W, asks };
   }
   // Власна подія: разова або повторювана (щодня, щотижня, у будні), з винятками й кінцевою датою.
   function evOn(x, key) {
@@ -557,12 +651,18 @@ function DailyEngine() {
     if (x && x.st) return x.st === 'done' && now >= 0 && x.at > now ? 'now' : x.st;
     if (now < b.s) return b.moved ? 'moved' : 'planned';
     if (now < b.e || (b.type === 'manual' && now < b.until)) return 'now';
-    return b.type === 'fixed' || b.gap ? 'past' : 'overdue';
+    return b.type === 'fixed' || b.gap || b.soft ? 'past' : 'overdue';
   }
   const shortDate = k => +k.slice(8) + ' ' + MON[+k.slice(5, 7) - 1];
   const taskLine = t => t.title + (t.due ? ' (до ' + shortDate(t.due) + ')' : '');
   function openTasks(db, key) { const r = { high: 0, mid: 1, low: 2 }; return (db.state.tasks || []).filter(t => !t.done && (!t.from || t.from <= key)).sort((a, b) => (a.due && a.due < key ? 0 : 1) - (b.due && b.due < key ? 0 : 1) || (r[a.prio] || 1) - (r[b.prio] || 1) || String(a.due || '9').localeCompare(String(b.due || '9'))); }
-  function tomorrowLine(db, key) { const W = workFor(db, key); if (W) return 'Завтра практика ' + hm(W.s) + '–' + hm(W.e) + ', вихід о ' + hm(W.leave); const L = lessons(db, key), p = planOut(db, key), car = dayInfo(db, key).flags.car; return L ? 'Завтра ' + hm(L.s) + '–' + hm(L.e) + (p && !car ? ', вихід о ' + hm(p.leave) : '') : 'Завтра без коледжу'; }
+  function tomorrowLine(db, key) { const W = workFor(db, key); if (W) return 'Завтра практика ' + hm(W.s) + '–' + hm(W.e) + ', вихід о ' + hm(W.leave); const L = lessons(db, key), p = planOut(db, key), car = dayInfo(db, key).flags.car; if (L) return 'Завтра ' + hm(L.s) + '–' + hm(L.e) + (p && !car ? ', вихід о ' + hm(p.leave) : '');
+    const T = tplAt(db, key); if (!T) return 'Завтра без коледжу';
+    const g = session(db, key, 'gym'), s = session(db, key, 'spanish'), i = dayInfo(db, key), mp = T.chores && T.chores.mealprep, list = [];
+    if (s) list.push('Іспанська ' + hm(s.s) + '–' + hm(s.e) + (needs(db, key, 'spanish') && !(dayS(db, key).conf || {}).spanish ? ' (уточнити)' : ''));
+    if (g) list.push(g.name + ' ' + hm(g.s) + '–' + hm(g.e) + ', вихід ' + atT(g.s - db.cfg.gym.walkMin));
+    if (mp && mp.day === i.dow) list.push((mp.title || 'Meal Prep') + ' ' + mp.start + '–' + mp.end);
+    return 'Завтра: ' + (list.join('; ') || 'вільний день'); }
 
   // ---------- що зараз ----------
   const isClosed = b => ['done', 'skipped', 'cancelled'].includes(b.st);
@@ -584,7 +684,10 @@ function DailyEngine() {
     const key = keyOf(date), now = minOf(date), R = resolve(db, key, now), b = R.cur, D = R.D, d = dayS(db, key), C = db.cfg;
     const v = { key, now, id: b.id, cat: b.cat, icon: CAT[b.cat][1], day: DAYS[D.info.dow], date: +key.slice(8) + ' ' + MON[+key.slice(5, 7) - 1], label: CAT[b.cat][0], time: hm(b.s) + '–' + hm(b.e), title: b.title, sub: b.sub || '', items: (b.items || []).slice(0, 4), big: false, actions: [], note: '', timer: null, until: null, mode: D.info.label };
     let edge = Math.min(b.e > now ? b.e : 1440, R.next ? R.next.s : 1440);
-    if (b.steps) {
+    if (b.ask && !b.pend && b.id !== 'work') {
+      v.label = 'Уточнити'; v.big = b.id === 'spanish'; v.time = hm(b.s) + ' – ' + hm(b.e); v.items = [];
+      v.actions = [{ id: 'confirm', arg: b.id, t: 'Підтвердити', main: true, icon: 'checkmark' }, { id: 'decline', arg: b.id, t: 'Пропустити', icon: 'forward.end' }];
+    } else if (b.steps) {
       const i = stepAt(b.steps, now, (d.legs || {})[b.way]), s = b.steps[i], p = b.plan;
       Object.assign(v, { title: s.t, sub: s.sub, items: s.items.slice(0, 3), time: s.e > now ? hm(s.s) + '–' + hm(s.e) : 'з ' + hm(s.s), step: i, icon: s.k.startsWith('walk') ? 'figure.walk' : 'bus', timer: s.timer && s.timer > now ? s.timer : null });
       if (b.way === 'ret' && now < p.leave && !(d.legs || {}).ret) v.sub = 'Вийти з корпусу о ' + hm(p.leave), v.icon = 'figure.walk';
@@ -610,20 +713,27 @@ function DailyEngine() {
     else if (b.type === 'manual') {
       if (now >= b.e) v.note = 'Плановий час минув';
       v.actions = [{ id: b.id === 'mealprep' && b.stepN < C.chores.mealprep.steps.length - 1 ? 'step' : 'finish', arg: b.id, t: b.id === 'mealprep' && b.stepN < C.chores.mealprep.steps.length - 1 ? 'Етап готовий' : 'Завершити', main: true, icon: 'checkmark' }, { id: 'extend', arg: b.id, n: 30, t: '+30 хв', icon: 'clock' }]; if (now >= b.e) edge = now + 15;
-    } else if (b.gap) { if (b.task) v.actions = [{ id: 'task', arg: b.task, t: 'Виконано', main: true, icon: 'checkmark' }]; v.time = 'до ' + hm(b.e >= 1440 ? 1439 : b.e); if (b.cat === 'free') v.sub = R.next ? 'До наступної справи ' + dur(R.next.s - now) : ''; }
+    } else if (b.gap) { if (b.task) v.actions = [{ id: 'task', arg: b.task, t: 'Виконано', main: true, icon: 'checkmark' }]; v.time = 'до ' + hm(b.e >= 1440 ? 1439 : b.e); if (b.cat === 'free') { if (b.e < 1440) { v.title = 'Вільний час до ' + hm(b.e); v.time = ''; } v.sub = b.hint || ''; } }
     else v.actions = [{ id: 'done', arg: b.id, t: 'Виконано', main: true, icon: 'checkmark' }, { id: 'snooze', arg: b.id, n: 10, t: '+10 хв', icon: 'clock' }];
     if (b.over && (b.atCollege || b.atWork)) v.label = 'Їжа · перерва';
+    if (b.pause) v.label = 'Пауза · ' + b.pause;
+    // Найближчий вихід із дому сьогодні: головне в останню годину перед ним.
+    const out1 = R.live.filter(x => ['out', 'work-go', 'gym-go'].includes(x.id) && x.s > now).sort((a, b) => a.s - b.s)[0];
+    v.leave = out1 ? { min: out1.s, t: 'Вихід ' + atT(out1.s), soon: out1.s - now <= 60 } : null;
     if (b.leave != null && b.leave > now) { v.timer = b.leave; v.cd = 'до виходу'; v.cdAt = b.leave; }
     if (b.gap && D.asks.length) v.note = D.asks[0].title + ': уточни';
     const u = db.state.undo; if (u && u.key === key && now - u.min >= 0 && now - u.min <= 5 && v.actions.length < 3 && !v.big) v.actions.push({ id: 'undo', t: 'Скасувати', icon: 'arrow.uturn.backward' });
     // Наступна справа
     let n = R.next;
-    if (b.id === 'gym') { const ds = R.after.find(x => x.dep === 'dinner' || x.dep === 'lunch'); v.next = { t: 'Додому, душ' + (ds ? ', ' + (ds.dep === 'dinner' ? 'вечеря' : 'обід') : ''), at: '' }; }
+    if (b.id === 'gym') { const ds = R.after.find(x => x.dep === 'dinner' || x.dep === 'lunch'); v.next = { t: 'Додому, душ' + (ds ? ', ' + (ds.dep === 'dinner' ? 'вечеря' : 'обід') : ''), at: hm(Math.max(now, b.planEnd)) }; }
     else if (b.steps && v.step < b.steps.length - 1) v.next = { t: b.steps[v.step + 1].t, at: hm(b.steps[v.step + 1].s) };
     else if (n) v.next = { t: n.steps ? n.steps[0].t : n.title, at: hm(n.s) };
     else { const a = wakeFor(db, addDays(key, 1)); v.next = { t: 'Підйом', at: hm(a.wake) }; }
     if (v.next && n && n.id === 'work-go') v.next.t = 'Вихід на практику';
     if (v.next && n && n.steps && !b.steps) { v.next.t = n.way === 'out' ? 'Вихід із дому' : 'Дорога додому'; v.next.at = hm(n.way === 'out' ? n.s : n.plan.leave); }
+    // Вигляд змінюється і тоді, коли до виходу лишається година або зникає «Скасувати».
+    if (out1 && out1.s - 60 > now) edge = Math.min(edge, out1.s - 60);
+    if (v.actions.some(a => a.id === 'undo')) edge = Math.min(edge, db.state.undo.min + 6);
     v.until = Math.max(now + 1, Math.min(1440, edge));
     if (b.id === 'prep' || b.cat === 'wake') { const w = wakeFor(db, b.id === 'prep' ? addDays(key, 1) : key); if (w.short && w.wake === w.base && w.rec < w.wake && b.id === 'prep') v.note = 'Радимо будильник ' + hm(w.rec); }
     v.blocks = D.blocks; v.D = D; v.cur = b;
@@ -637,7 +747,6 @@ function DailyEngine() {
     f.head = (v.big ? v.day.toUpperCase() : sd) + ' ' + dt + ' · ' + v.label.toUpperCase(); f.right = v.big ? '' : v.time; f.time = v.big ? v.time : '';
     if (v.note && v.note !== 'За плановим розкладом') f.sub = f.sub && !v.big ? f.sub + ' · ' + v.note : v.big ? (f.sub ? f.sub + ' · ' : '') + v.note : v.note;
     if (f.items.length >= 4) f.sub = v.cat === 'meal' || !v.note ? '' : v.note; if (f.items.length >= 4 && f.sub) f.items = f.items.slice(0, 3);
-    if (v.id === 'spanish') f.next = null;
     return f;
   }
 
@@ -647,12 +756,18 @@ function DailyEngine() {
     const undoTask = a.id === 'task' ? a.arg : null;
     let msg = '';
     if (a.id === 'undo') { const u = db.state.undo; if (u) { if (Object.keys(u.day).length) db.state.days[u.key] = u.day; else delete db.state.days[u.key]; if (u.task) { const t = db.state.tasks.find(q => q.id === u.task); if (t) t.done = null; } db.state.undo = null; } return 'Скасовано'; }
+    // Повторне натискання тієї самої кнопки нічого не змінює і не псує «Скасувати».
+    const same = { done: 'done', finish: 'done', skip: 'skipped', cancel: 'cancelled' }[a.id];
+    if (same && S[a.arg] && S[a.arg].st === same) return 'Вже відмічено';
+    if (a.id === 'confirm' && (d.conf || {})[a.arg]) return 'Вже підтверджено';
     const set = (id, st) => { Object.assign(x(id), { st, at: now }); };
     switch (a.id) {
       case 'done': set(a.arg, 'done'); msg = 'Виконано'; break;
       case 'finish': set(a.arg, 'done'); msg = 'Завершено о ' + hm(now); break;
       case 'skip': set(a.arg, 'skipped'); msg = 'Пропущено'; break;
       case 'cancel': set(a.arg, 'cancelled'); msg = 'Скасовано'; break;
+      case 'confirm': d.conf = d.conf || {}; d.conf[a.arg] = true; msg = 'Підтверджено'; break;
+      case 'decline': d.flags[a.arg === 'work' ? 'noWork' : 'noSpanish'] = true; msg = 'Пропущено лише сьогодні'; break;
       case 'reopen': delete S[a.arg]; msg = 'Повернуто'; break;
       case 'snooze': { const b = resolve(db, key, now).D.blocks.find(q => q.id === a.arg); const q = x(a.arg); q.shift = (q.shift || 0) + (b && b.s < now ? now - b.s : 0) + (a.n || 10); delete q.st; msg = 'Відкладено на ' + (a.n || 10) + ' хв'; break; }
       case 'move': { const b = resolve(db, key, now).D.blocks.find(q => q.id === a.arg), q = x(a.arg); if (b && a.to != null) { q.shift = (q.shift || 0) + (a.to - b.s); delete q.st; msg = 'Перенесено на ' + hm(a.to); } break; }
@@ -686,12 +801,16 @@ function DailyEngine() {
   }
 
   // ---------- сповіщення ----------
+  // iOS тримає в черзі не більше 64 локальних сповіщень на застосунок. Спершу місце отримують виходи, заняття,
+  // питання й події на весь горизонт, решта (їжа, догляд, сон) заповнює найближчі дні.
+  const KEY_CATS = ['leave', 'bus', 'lesson', 'gym', 'spanish', 'wake'];
   function notifications(db, date, days, max) {
-    const N = db.cfg.notify, out = []; if (!N.on) return out; const t0 = date.getTime();
-    for (let n = 0; n < (days || 5); n++) {
-      const key = addDays(keyOf(date), n), D = buildDay(db, key, n ? -1 : minOf(date)), d = dayS(db, key), gy = D.blocks.find(b => b.id === 'gym' && !isClosed(b)), P = D.out, Rr = D.ret;
+    const N = db.cfg.notify, out = []; if (!N.on) return out; const t0 = date.getTime(), K0 = keyOf(date), H = days || 5; max = max || 55;
+    const plan = []; for (let n = 0; n <= H + 1; n++) plan.push(buildDay(db, addDays(K0, n), n ? -1 : minOf(date)));
+    for (let n = 0; n < H; n++) {
+      const key = addDays(K0, n), D = plan[n], d = dayS(db, key), gy = D.blocks.find(b => b.id === 'gym' && !isClosed(b)), P = D.out, Rr = D.ret;
       const quiet = t => D.blocks.some(b => (b.id === 'gym' || b.id === 'spanish' || b.lesson != null) && !b.pend && !isClosed(b) && t > b.s && t < (b.planEnd || b.e));
-      const push = (cat, id, min, title, body, x) => { if (N.cats[cat] === false) return; if (!(x && x.force) && quiet(min)) return; const at = dateAt(key, min); if (at.getTime() <= t0 + 5000) return; out.push(Object.assign({ id: 'daily.' + key + '.' + id, at, title, body: body || '', cat, block: (x && x.block) || '' })); };
+      const push = (cat, id, min, title, body, x) => { if (N.cats[cat] === false) return; if (!(x && x.force) && quiet(min)) return; const at = dateAt(key, min); if (at.getTime() <= t0 + 5000) return; out.push({ id: 'daily.' + key + '.' + id, at, title, body: body || '', cat, block: (x && x.block) || '', key: KEY_CATS.includes(cat) || !!(x && x.key) }); };
       const has = id => D.blocks.find(b => b.id === id && !b.pend && !isClosed(b));
       const ap = alarmPlan(db, key);
       if (ap.wake != null && d.woke == null) push('wake', 'wake', D.wakeAt + 3, 'Час прокидатися', 'Резервне нагадування, якщо будильник не спрацював', { block: 'wake', force: true });
@@ -705,22 +824,25 @@ function DailyEngine() {
       if (r && Rr && Rr.metro) { push('bus', 'ret', Rr.leave, 'Виходь із корпусу', '⟨metro⟩ ' + Rr.metro.line + ' о ' + hm(Rr.metro.dep), { force: true }); push('bus', 'retx', Rr.metro.arr - 9, 'Скоро виходити', db.cfg.transport.ret.alight, { force: true }); }
       const L = lessons(db, key); if (L && o) push('lesson', 'lesson', L.s - N.leadLesson, 'Перший урок о ' + hm(L.s), L.list[0] ? L.list[0].name : '');
       D.blocks.filter(b => b.cat === 'meal' && b.group !== 'am' && !isClosed(b)).forEach(b => push('meal', b.id, b.s, b.title, b.items.slice(0, 2).join('\n'), { block: b.id }));
-      if (gy) push('gym', 'gym', has('gym-go') ? gy.s - db.cfg.gym.walkMin - N.leadGym : gy.s - N.leadGym, gy.title + ' о ' + hm(gy.s), 'Візьми: ' + db.cfg.gym.items.join(', ').toLowerCase());
-      const sp = has('spanish'); if (sp) push('spanish', 'spanish', sp.s - N.leadSpanish, 'Іспанська о ' + hm(sp.s), db.cfg.spanish.items.slice(1).join(', '));
+      if (gy) { const go = has('gym-go'); push('gym', 'gym', (go ? go.s : gy.s) - N.leadGym, gy.title + ' ' + atT(gy.s), (go ? 'Вихід ' + atT(go.s) + '. ' : '') + 'Візьми: ' + db.cfg.gym.items.join(', ').toLowerCase()); if (go && D.tpl) push('leave', 'gym-go', go.s, 'Час виходити до залу', go.sub, { block: 'gym-go' }); }
+      // Непідтверджене заняття не оголошується як гарантоване: про нього питає окреме нагадування напередодні.
+      const sp = has('spanish'); if (sp && !sp.ask) push('spanish', 'spanish', sp.s - N.leadSpanish, 'Іспанська о ' + hm(sp.s), db.cfg.spanish.items.slice(1).join(', '));
       const sh = has('shopping'); if (sh) push('shopping', 'shopping', sh.s, 'Закупівля продуктів', sh.sub);
-      const mp = has('mealprep'); if (mp) push('prep', 'mealprep', mp.s, 'Meal Prep', mp.items[0]);
+      const mp = has('mealprep'); if (mp) push('prep', 'mealprep', mp.s, mp.title, mp.items[0]);
       [['prep', 'prep'], ['hyg-pm', 'care'], ['presleep', 'sleep']].forEach(([id, c]) => { const b = has(id); if (b) push(c, id, b.s, b.title, b.items.slice(0, 4).join('\n'), { block: id }); });
       D.blocks.filter(b => b.cat === 'custom' && !isClosed(b)).forEach(b => push('lesson', b.id, b.s - 15, b.title + ' о ' + hm(b.s), b.sub));
     }
     // Те, що треба підтвердити, нагадується напередодні; зміну часу уроку — ще й за два дні.
-    for (let n = 0; n <= (days || 5) + 1; n++) {
-      const key = addDays(keyOf(date), n); buildDay(db, key, n ? -1 : minOf(date)).asks.forEach(a => (a.kind === 'time' ? [1, 2] : [1]).forEach(back => {
-        const on = addDays(key, -back), at = dateAt(on, 20 * 60 + 35); if (N.cats.prep === false || at.getTime() <= t0 + 5000 || at.getTime() - t0 > (days || 5) * 864e5) return;
-        out.push({ id: 'daily.' + on + '.ask-' + a.id + '-' + back, at, title: (back === 1 ? 'Завтра: ' : shortDate(key) + ': ') + a.title, body: a.text, cat: 'prep', block: '' });
+    for (let n = 0; n <= H + 1; n++) {
+      const key = addDays(K0, n); plan[n].asks.forEach(a => (a.kind === 'time' ? [1, 2] : [1]).forEach(back => {
+        const on = addDays(key, -back), at = dateAt(on, 20 * 60 + 35); if (N.cats.prep === false || at.getTime() <= t0 + 5000 || at.getTime() - t0 > H * 864e5) return;
+        out.push({ id: 'daily.' + on + '.ask-' + a.id + '-' + back, at, title: (back === 1 ? 'Завтра: ' : shortDate(key) + ': ') + a.title, body: a.text, cat: 'prep', block: '', key: true });
       }));
     }
-    (db.state.tasks || []).filter(t => !t.done && t.due).forEach(t => { const at = dateAt(addDays(t.due, -1), 20 * 60); if (at > date && at - date < 5 * 864e5 && N.cats.prep !== false) out.push({ id: 'daily.task.' + t.id, at, title: 'Завтра термін: ' + t.title, body: '', cat: 'prep', block: '' }); });
-    return out.sort((a, b) => a.at - b.at).slice(0, max || 55);
+    (db.state.tasks || []).filter(t => !t.done && t.due).forEach(t => { const at = dateAt(addDays(t.due, -1), 20 * 60); if (at > date && at - date < 5 * 864e5 && N.cats.prep !== false) out.push({ id: 'daily.task.' + t.id, at, title: 'Завтра термін: ' + t.title, body: '', cat: 'prep', block: '', key: true }); });
+    out.sort((a, b) => a.at - b.at); if (out.length <= max) return out;
+    const main = out.filter(x => x.key), rest = out.filter(x => !x.key), few = Math.min(rest.length, Math.max(max - main.length, Math.round(max * 0.35)));
+    return main.slice(0, max - few).concat(rest.slice(0, few)).sort((a, b) => a.at - b.at);
   }
 
   // ---------- покупки ----------
@@ -761,5 +883,5 @@ function DailyEngine() {
     return { err: 'Невідомий тип файла' };
   }
 
-  return { workPeriods, periodAt, workPlanned, workFor, menuFor, offAt, DAYS, MON, CAT, STATUS, FLAGS, m, hm, dur, keyOf, dateAt, minOf, addDays, dowOf, clone, merge, diff, open, pack, newState, dayInfo, session, lessons, planOut, planRet, cityFor, stepAt, mealInfo, ingText, careList, wakeFor, alarmPlan, buildDay, resolve, view, face, act, notifications, shopList, parseLessons, parseIng, importJSON, openTasks, shortDate, isClosed, dayW, evOn, bedFor };
+  return { tplAt, bedInfo, leadFor, evening, memo, stat: () => builds, atT, late, byDow, workPeriods, periodAt, workPlanned, workFor, menuFor, offAt, DAYS, MON, CAT, STATUS, FLAGS, m, hm, dur, keyOf, dateAt, minOf, addDays, dowOf, clone, merge, diff, open, pack, newState, dayInfo, session, lessons, planOut, planRet, cityFor, stepAt, mealInfo, ingText, careList, wakeFor, alarmPlan, buildDay, resolve, view, face, act, notifications, shopList, parseLessons, parseIng, importJSON, openTasks, shortDate, isClosed, dayW, evOn, bedFor };
 }
