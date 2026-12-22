@@ -1,0 +1,155 @@
+import XCTest
+@testable import Daily
+
+/// Перевірки Swift-частини на вигаданому профілі. Час задає DAILY_CLOCK=2027-06-16T11:40 (середа, вигадані канікули).
+final class DailyTests: XCTestCase {
+    private var e: Engine { Engine.shared }
+    private let today = "2027-06-16"
+
+    private func fixture() throws -> [String: Any] {
+        let path = try XCTUnwrap(ProcessInfo.processInfo.environment["DAILY_FIXTURE"], "Потрібен вигаданий профіль")
+        return try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: path))) as? [String: Any])
+    }
+    private func package(_ cfg: [String: Any]) -> String { Engine.json(["type": "daily.defaults", "version": "3.0", "cfg": cfg, "photos": [String: String](), "replacePaths": [String]()] as [String: Any]) }
+
+    override func setUpWithError() throws {
+        continueAfterFailure = false
+        XCTAssertEqual(DailyFormat.key(DailyClock.now), today, "Тести розраховані на вигадану дату")
+        let r = e.importText(package(try fixture()))
+        XCTAssertEqual(r?.ok, true, r?.err ?? "")
+        e.resetAll(); XCTAssertTrue(e.save())
+    }
+
+    func testVacationIsAppliedAutomatically() {
+        XCTAssertTrue(e.hasPersonalData)
+        XCTAssertEqual(e.mode()?.kind, "vacation")
+        XCTAssertEqual(e.sleep(today)?.wake, "09:20")
+        XCTAssertEqual(e.now()?.id, "gym")
+        XCTAssertEqual(e.now()?.mainAction?.id, "finish")
+        XCTAssertEqual(e.sleep("2027-06-28").map { $0.wake != "09:20" }, true, "Після канікул діє інший режим")
+    }
+
+    func testForecastEqualsTheActualNextDay() throws {
+        for i in 0..<45 {
+            let k = shiftKey(today, i), s = try XCTUnwrap(e.sleep(k)), next = try XCTUnwrap(e.day(shiftKey(k, 1)))
+            XCTAssertEqual(s.nextWake, DailyFormat.hm(next.wakeMs), k)
+            XCTAssertEqual(s.nextWake, e.sleep(shiftKey(k, 1))?.wake, k)
+        }
+    }
+
+    func testCacheNeverShowsTheOldPlan() throws {
+        let before = try XCTUnwrap(e.now())
+        XCTAssertEqual(before, e.now())
+        let calls = DailyPerf.shared.calls
+        for _ in 0..<50 { _ = e.now(); _ = e.day(today); _ = e.asks(); _ = e.mode() }
+        XCTAssertLessThanOrEqual(DailyPerf.shared.calls - calls, 3, "Повторні перемальовування не викликають рушій")
+        e.applyAction(ActionSpec(id: "finish", arg: "gym"), at: DailyClock.now)
+        XCTAssertNotEqual(e.now()?.id, "gym")
+        XCTAssertEqual(e.day(today)?.blocks.first { $0.id == "gym" }?.isDone, true)
+        XCTAssertEqual(e.day(today)?.blocks.first { $0.id == "gym-home" }?.s, 700)
+    }
+
+    func testWritesAndWidgetReloadsOnlyWhenNeeded() {
+        XCTAssertTrue(e.save())
+        let w = DailyPerf.shared.writes, r = DailyPerf.shared.widgetReloads
+        for _ in 0..<5 { XCTAssertTrue(e.save()) }
+        XCTAssertEqual(DailyPerf.shared.writes, w)
+        e.shopMark("demo", "bought"); XCTAssertTrue(e.save())
+        XCTAssertEqual(DailyPerf.shared.writes, w + 1)
+        XCTAssertEqual(DailyPerf.shared.widgetReloads, r, "Покупки не видно у віджеті")
+        e.applyAction(ActionSpec(id: "finish", arg: "gym"), at: DailyClock.now)
+        XCTAssertEqual(DailyPerf.shared.widgetReloads, r + 1)
+    }
+
+    func testImportTwiceKeepsMarksAndLaterFixes() throws {
+        e.applyAction(ActionSpec(id: "finish", arg: "gym"), at: DailyClock.now)
+        XCTAssertEqual(e.set("app.theme", "dark")?.ok, true)
+        XCTAssertEqual(e.setDay("2027-06-18", "wake", "10:10")?.ok, true)
+        XCTAssertTrue(e.save())
+        let text = package(try fixture())
+        for _ in 0..<2 {
+            let r = e.importText(text)
+            XCTAssertEqual(r?.ok, true, r?.err ?? ""); XCTAssertEqual(r?.conflicts ?? [], [])
+            XCTAssertEqual(e.string("app.theme"), "dark")
+            XCTAssertEqual(e.sleep("2027-06-18")?.wake, "10:10")
+            XCTAssertEqual(e.day(today)?.blocks.first { $0.id == "gym" }?.isDone, true)
+            XCTAssertEqual(e.ranges().filter { $0.kind == "vacation" }.count, 2)
+        }
+    }
+
+    func testImportReportsAConflictAndKeepsMine() throws {
+        XCTAssertEqual(e.set("week.wake.1", "07:45")?.ok, true); XCTAssertTrue(e.save())
+        var cfg = try fixture(); var week = cfg["week"] as! [String: Any], wake = week["wake"] as! [String: Any]
+        wake["1"] = "07:05"; week["wake"] = wake; cfg["week"] = week
+        let r = e.importText(package(cfg))
+        XCTAssertEqual(r?.conflicts?.contains { $0.path == "week.wake.1" && $0.mine == "07:45" && $0.plan == "07:05" }, true)
+        XCTAssertEqual(e.string("week.wake.1"), "07:45")
+        XCTAssertEqual(e.resetPath("week.wake.1")?.ok, true)
+        XCTAssertEqual(e.string("week.wake.1"), "07:05")
+    }
+
+    func testBrokenFilesChangeNothing() throws {
+        let before = e.exportText()
+        for bad in ["", "{", "[]", "{\"type\":\"daily.defaults\"}", "{\"type\":\"daily.defaults\",\"cfg\":{}}", "{\"type\":\"daily.fullbackup\",\"cfg\":{}}"] {
+            XCTAssertNotEqual(e.importText(bad)?.ok, true, bad)
+        }
+        var demo = try fixture(); demo["_fixture"] = true
+        XCTAssertNotEqual(e.importText(package(demo))?.ok, true, "Демо не стає особистим профілем")
+        let a = try JSONSerialization.jsonObject(with: Data(before.utf8)) as? NSDictionary, b = try JSONSerialization.jsonObject(with: Data(e.exportText().utf8)) as? NSDictionary
+        XCTAssertEqual(a, b)
+    }
+
+    func testBackupRestoresEverything() throws {
+        e.applyAction(ActionSpec(id: "finish", arg: "gym"), at: DailyClock.now)
+        let copy = e.exportText()
+        e.resetAll(); XCTAssertTrue(e.save())
+        XCTAssertEqual(e.day(today)?.blocks.first { $0.id == "gym" }?.isDone, false)
+        XCTAssertEqual(e.restore(copy)?.ok, true)
+        XCTAssertEqual(e.day(today)?.blocks.first { $0.id == "gym" }?.isDone, true)
+        XCTAssertTrue(DataStore.shared.snapshotList().contains { $0.lastPathComponent.hasPrefix("before-import-") })
+    }
+
+    func testDamagedMainFileFallsBackToTheCopy() throws {
+        e.applyAction(ActionSpec(id: "finish", arg: "gym"), at: DailyClock.now)
+        e.shopMark("demo2", "have"); XCTAssertTrue(e.save())
+        try Data("{пошкоджено".utf8).write(to: DataStore.shared.file)
+        e.load()
+        XCTAssertFalse(e.loadNote.isEmpty)
+        XCTAssertEqual(e.day(today)?.blocks.first { $0.id == "gym" }?.isDone, true)
+        XCTAssertTrue(e.save())
+    }
+
+    func testWidgetDoubleTapAndYesterdayTap() async throws {
+        try XCTSkipUnless(DailyShared.isShared, "Немає спільного сховища в цій збірці")
+        let shift = { () -> Double? in self.e.day(self.today)?.blocks.first { $0.id == "meal-m3" }?.s }
+        let before = try XCTUnwrap(shift())
+        _ = try await BlockActionIntent(action: "snooze", arg: "meal-m3", minutes: 10, expectedDay: today).perform()
+        _ = try await BlockActionIntent(action: "snooze", arg: "meal-m3", minutes: 10, expectedDay: today).perform()
+        XCTAssertEqual(shift(), before + 10, "Подвійний дотик — одна дія")
+        _ = try await BlockActionIntent(action: "finish", arg: "gym", minutes: 0, expectedDay: "2027-06-15").perform()
+        XCTAssertEqual(e.day(today)?.blocks.first { $0.id == "gym" }?.isDone, false, "Кнопка вчорашнього віджета не діє сьогодні")
+    }
+
+    func testWidgetTimelineCrossesMidnight() {
+        let t = e.timeline(from: DailyClock.now, count: 48)
+        XCTAssertGreaterThan(t.count, 10)
+        XCTAssertTrue(t.contains { $0.key == "2027-06-17" })
+        for (a, b) in zip(t, t.dropFirst()) { XCTAssertGreaterThan(b.at, a.at); XCTAssertNotEqual(a, b) }
+        for v in t { if let end = v.target { XCTAssertGreaterThan(end, v.date0) } }
+    }
+
+    func testNotificationsFitTheSystemLimit() {
+        let n = e.notifications(from: DailyClock.now, days: NotificationScheduler.days, max: NotificationScheduler.limit)
+        XCTAssertLessThanOrEqual(n.count, 60)
+        XCTAssertEqual(Set(n.map(\.id)).count, n.count)
+        XCTAssertTrue(n.allSatisfy { DailyFormat.fromMs($0.at) > DailyClock.now })
+    }
+
+    func testSpeed() {
+        measure(metrics: [XCTClockMetric(), XCTCPUMetric()]) {
+            e.clockChanged()
+            _ = e.now(); _ = e.day(today); _ = e.asks(); _ = e.work(); _ = e.mode()
+            _ = e.timeline(from: DailyClock.now, count: 48)
+        }
+    }
+}
