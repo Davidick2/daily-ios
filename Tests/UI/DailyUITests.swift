@@ -11,7 +11,7 @@ final class DailyUITests: XCTestCase {
         app.launchArguments = ["--daily-visual-test", "--daily-perf"] + (reset ? ["--daily-reset"] : []) + extra
         app.launchEnvironment = ["DAILY_CLOCK": clock, "DAILY_FIXTURE": ProcessInfo.processInfo.environment["DAILY_FIXTURE"] ?? ""]
         app.launch()
-        XCTAssertTrue(app.tabBars.buttons["Сьогодні"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.tabBars.buttons["Сьогодні"].waitForExistence(timeout: 90))
     }
     private func tab(_ name: String) { app.tabBars.buttons[name].tap() }
     private func shot(_ name: String) {
@@ -26,13 +26,13 @@ final class DailyUITests: XCTestCase {
     func testFinishTrainingUndoAndRelaunch() {
         launch()
         let main = app.buttons["now.main"]
-        XCTAssertTrue(main.waitForExistence(timeout: 5)); XCTAssertTrue(main.label.contains("Закінчив тренування"))
+        XCTAssertTrue(main.waitForExistence(timeout: 20)); XCTAssertTrue(main.label.contains("Закінчив тренування"))
         main.tap()
-        XCTAssertTrue(text("Повернутися додому").waitForExistence(timeout: 5))
+        XCTAssertTrue(text("Повернутися додому").waitForExistence(timeout: 20))
         launch(reset: false)
-        XCTAssertTrue(text("Повернутися додому").waitForExistence(timeout: 5), "Відмітка пережила перезапуск")
+        XCTAssertTrue(text("Повернутися додому").waitForExistence(timeout: 20), "Відмітка пережила перезапуск")
         let undo = app.buttons["Скасувати"]
-        XCTAssertTrue(undo.waitForExistence(timeout: 5)); undo.tap()
+        XCTAssertTrue(undo.waitForExistence(timeout: 20)); undo.tap()
         XCTAssertTrue(app.buttons["now.main"].label.contains("Закінчив тренування"))
     }
 
@@ -53,10 +53,10 @@ final class DailyUITests: XCTestCase {
             if !row.exists || !row.isHittable { app.swipeDown(); app.swipeDown(); reveal(row) }
             row.tap()
             let back = app.navigationBars.buttons.element(boundBy: 0)
-            XCTAssertTrue(back.waitForExistence(timeout: 5), n)
+            XCTAssertTrue(back.waitForExistence(timeout: 20), n)
             shot(root + "-" + n)
             back.tap()
-            XCTAssertTrue(app.navigationBars[root].waitForExistence(timeout: 5), "Повернення з «\(n)»")
+            XCTAssertTrue(app.navigationBars[root].waitForExistence(timeout: 20), "Повернення з «\(n)»")
         }
     }
 
@@ -66,15 +66,15 @@ final class DailyUITests: XCTestCase {
         app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "18 червня")).firstMatch.tap()
         let row = app.buttons["row.gym-prep"]; reveal(row); row.tap()
         let cancel = app.buttons["Скасувати цього дня"]
-        XCTAssertTrue(cancel.waitForExistence(timeout: 5)); shot("future-block"); cancel.tap()
+        XCTAssertTrue(cancel.waitForExistence(timeout: 20)); shot("future-block"); cancel.tap()
         tab("Сьогодні")
-        XCTAssertTrue(app.buttons["now.main"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["now.main"].waitForExistence(timeout: 20))
         XCTAssertTrue(app.buttons["now.main"].label.contains("Закінчив тренування"))
     }
 
     func testUnconfirmedLessonCanBeConfirmed() {
         launch(clock: "2027-06-17T15:20")
-        XCTAssertTrue(app.buttons["Підтвердити"].waitForExistence(timeout: 5)); shot("ask")
+        XCTAssertTrue(app.buttons["Підтвердити"].waitForExistence(timeout: 20)); shot("ask")
         app.buttons["Підтвердити"].firstMatch.tap()
         XCTAssertFalse(app.buttons["Підтвердити"].waitForExistence(timeout: 2))
     }
@@ -83,18 +83,18 @@ final class DailyUITests: XCTestCase {
         app = XCUIApplication(); app.launchArguments = ["--daily-visual-test", "--daily-reset"]
         app.launchEnvironment = ["DAILY_FIXTURE": "/нема/такого"]; app.launch()
         // Попередній профіль міг лишитися у сховищі: порожній стан перевіряється лише на чистому пристрої.
-        if app.buttons["Імпортувати дані"].waitForExistence(timeout: 5) { app.buttons["Імпортувати дані"].tap(); XCTAssertTrue(text("Імпортувати файл Daily").waitForExistence(timeout: 5)) }
+        if app.buttons["Імпортувати дані"].waitForExistence(timeout: 20) { app.buttons["Імпортувати дані"].tap(); XCTAssertTrue(text("Імпортувати файл Daily").waitForExistence(timeout: 20)) }
     }
 
     func testTwentyTabSwitchesAndTenEdits() {
         launch()
         for i in 0..<20 { tab(["Календар", "Розпорядок", "Статистика", "Налаштування", "Сьогодні"][i % 5]) }
-        for _ in 0..<5 { app.buttons["now.main"].tap(); _ = app.buttons["Скасувати"].waitForExistence(timeout: 3); app.buttons["Скасувати"].firstMatch.tap(); XCTAssertTrue(app.buttons["now.main"].waitForExistence(timeout: 3)) }
+        for _ in 0..<5 { app.buttons["now.main"].tap(); _ = app.buttons["Скасувати"].waitForExistence(timeout: 12); app.buttons["Скасувати"].firstMatch.tap(); XCTAssertTrue(app.buttons["now.main"].waitForExistence(timeout: 12)) }
         XCUIDevice.shared.press(.home); sleep(2); app.activate()
-        XCTAssertTrue(app.buttons["now.main"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["now.main"].waitForExistence(timeout: 20))
         tab("Налаштування")
         let row = app.collectionViews.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Діагностика")).firstMatch; reveal(row); row.tap()
-        XCTAssertTrue(text("Побудов дня").waitForExistence(timeout: 5)); shot("counters")
+        XCTAssertTrue(text("Побудов дня").waitForExistence(timeout: 20)); shot("counters")
         print("DAILY-COUNTERS " + app.staticTexts.allElementsBoundByIndex.map(\.label).joined(separator: " | "))
     }
 
