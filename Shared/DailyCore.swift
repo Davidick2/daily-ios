@@ -8,7 +8,7 @@ import Darwin
 
 enum DailyShared {
     static let defaultGroup = "group.ua.daily.app"
-    static let version = "3.0"
+    static let version = "3.0.1"
 
     /// Застосунок і віджет усередині нього: у розширенні Bundle.main вказує на .appex.
     static var appBundle: Bundle {
@@ -679,7 +679,8 @@ final class Engine {
         DailyPerf.shared.widgetReloads += 1
         WidgetCenter.shared.reloadAllTimelines()
     }
-    var builds: Int { Int(call("builds")) ?? 0 }
+    /// Лічильник для діагностики: сам себе у виклики не рахує.
+    var builds: Int { lock.lock(); defer { lock.unlock() }; let n = Int(call("builds")) ?? 0; DailyPerf.shared.calls -= 1; return n }
 
     // MARK: API
 
