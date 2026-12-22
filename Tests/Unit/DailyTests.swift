@@ -147,8 +147,9 @@ final class DailyTests: XCTestCase {
 
     func testSpeed() {
         measure(metrics: [XCTClockMetric(), XCTCPUMetric()]) {
+            let e = Engine.shared
             e.clockChanged()
-            _ = e.now(); _ = e.day(today); _ = e.asks(); _ = e.work(); _ = e.mode()
+            _ = e.now(); _ = e.day("2027-06-16"); _ = e.asks(); _ = e.work(); _ = e.mode()
             _ = e.timeline(from: DailyClock.now, count: 48)
         }
     }
