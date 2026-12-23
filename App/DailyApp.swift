@@ -52,6 +52,8 @@ struct DailyApp: App {
                 #endif
                 .environmentObject(model)
                 .environment(\.timeZone, DailyFormat.tz)
+                // Вибір часу завжди 24-годинний, незалежно від регіону телефона.
+                .environment(\.locale, Locale(identifier: "uk_UA"))
                 .preferredColorScheme(model.theme)
                 .tint(DailyPalette.accent)
                 .onOpenURL { model.open(url: $0) }
