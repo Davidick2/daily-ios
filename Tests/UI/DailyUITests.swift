@@ -152,13 +152,39 @@ final class DailyUITests: XCTestCase {
             for (name, kind) in kinds {
                 do {
                     try app.performAccessibilityAudit(for: kind) { issue in
-                        found.append(t + ": " + issue.compactDescription + " — " + (issue.element?.label ?? "?")); return true
+                        let line = t + ": " + issue.compactDescription + " — " + (issue.element?.label ?? "?")
+                        found.append(line); print("DAILY-A11Y " + line); return true
                     }
                     print("DAILY-AUDIT-DONE " + t + " " + name)
                 } catch { print("DAILY-AUDIT-INCOMPLETE " + t + " " + name) }
             }
         }
-        for f in found { print("DAILY-A11Y " + f) }
+        print("DAILY-A11Y-COUNT \(found.count)")
+    }
+
+    /// Серія переходів між розділами: жоден не займає головний потік надовго. Час кожного переходу видно в журналі.
+    func testSectionsStayResponsive() {
+        launch()
+        app.buttons["now.main"].tap() // одна відмітка заповнює «Статистику»
+        XCTAssertTrue(app.buttons["Скасувати"].waitForExistence(timeout: 20))
+        var slow: [String] = []
+        func timed(_ name: String, _ step: () -> Void) {
+            let t = Date(); step(); let s = Date().timeIntervalSince(t)
+            print("DAILY-TAP " + name + " " + String(format: "%.1f", s)); if s > 45 { slow.append(name) }
+        }
+        func open(_ name: String) { timed(name) { tab(name); XCTAssertTrue(app.navigationBars[name].waitForExistence(timeout: 20), name) } }
+        for i in 0..<8 {
+            open("Розпорядок"); open("Статистика"); open("Сьогодні"); open("Календар")
+            guard i % 4 == 0 else { continue }
+            open("Розпорядок")
+            let recipes = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Рецепти")).firstMatch; reveal(recipes)
+            timed("Рецепти") { recipes.tap(); XCTAssertTrue(app.navigationBars["Рецепти"].waitForExistence(timeout: 20)) }
+            let dish = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Курка з рисом")).firstMatch; reveal(dish)
+            timed("Страва") { dish.tap(); XCTAssertTrue(app.buttons["dish.cook"].waitForExistence(timeout: 20)) }
+            app.navigationBars.buttons.element(boundBy: 0).tap(); XCTAssertTrue(app.navigationBars["Рецепти"].waitForExistence(timeout: 20))
+            app.navigationBars.buttons.element(boundBy: 0).tap(); XCTAssertTrue(app.navigationBars["Розпорядок"].waitForExistence(timeout: 20))
+        }
+        XCTAssertTrue(slow.isEmpty, "Надто довго: " + slow.joined(separator: ", "))
     }
 
     func testLaunchTime() {
