@@ -54,7 +54,7 @@ final class DailyUITests: XCTestCase {
     }
     private func walk(_ names: [String], root: String) {
         for n in names {
-            let row = app.collectionViews.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", n)).firstMatch
+            let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", n)).firstMatch
             if !row.waitForExistence(timeout: 1) || !row.isHittable { app.swipeUp(velocity: .slow) }
             if !row.exists || !row.isHittable { app.swipeDown(); app.swipeDown(); reveal(row) }
             row.tap()
@@ -64,6 +64,31 @@ final class DailyUITests: XCTestCase {
             back.tap()
             XCTAssertTrue(app.navigationBars[root].waitForExistence(timeout: 20), "Повернення з «\(n)»")
         }
+    }
+
+    /// Рецепт → готування крок за кроком → таймер → згорнути → продовжити з головного екрана → завершити.
+    func testCookModeKeepsStepAndTimer() {
+        launch()
+        tab("Розпорядок")
+        let recipes = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Рецепти")).firstMatch; reveal(recipes); recipes.tap()
+        let dish = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Курка з рисом")).firstMatch
+        XCTAssertTrue(dish.waitForExistence(timeout: 20)); reveal(dish); shot("dishes"); dish.tap()
+        let cook = app.buttons["dish.cook"]; XCTAssertTrue(cook.waitForExistence(timeout: 20)); shot("dish"); cook.tap()
+        XCTAssertTrue(text("Крок 1 з 5").waitForExistence(timeout: 20)); shot("cook-1")
+        app.buttons["cook.next"].tap(); XCTAssertTrue(text("Крок 2 з 5").waitForExistence(timeout: 20))
+        let timer = app.buttons["cook.timer"].firstMatch; XCTAssertTrue(timer.waitForExistence(timeout: 20)); timer.tap()
+        XCTAssertTrue(app.buttons["Зупинити"].waitForExistence(timeout: 20)); shot("cook-timer")
+        app.buttons["cook.next"].tap(); XCTAssertTrue(text("Крок 3 з 5").waitForExistence(timeout: 20))
+        app.buttons["Згорнути готування"].tap()
+        XCTAssertTrue(app.buttons["dish.cook"].waitForExistence(timeout: 20)); XCTAssertTrue(app.buttons["dish.cook"].label.contains("кроку 3"))
+        app.terminate(); _ = app.wait(for: .notRunning, timeout: 30)
+        launch(reset: false)
+        let resume = app.buttons["cook.resume"]; XCTAssertTrue(resume.waitForExistence(timeout: 20), "Готування пережило перезапуск"); shot("cook-resume"); resume.tap()
+        XCTAssertTrue(text("Крок 3 з 5").waitForExistence(timeout: 20))
+        app.buttons["cook.next"].tap(); app.buttons["cook.next"].tap(); XCTAssertTrue(text("Крок 5 з 5").waitForExistence(timeout: 20))
+        app.buttons["cook.next"].tap()
+        let end = app.buttons["Завершити й зупинити таймер"]; XCTAssertTrue(end.waitForExistence(timeout: 20)); end.tap()
+        XCTAssertTrue(app.buttons["now.main"].waitForExistence(timeout: 20)); XCTAssertFalse(app.buttons["cook.resume"].exists)
     }
 
     func testFutureDateChangeDoesNotTouchToday() {
