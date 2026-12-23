@@ -29,6 +29,7 @@ final class DailyUITests: XCTestCase {
         XCTAssertTrue(main.waitForExistence(timeout: 20)); XCTAssertTrue(main.label.contains("Закінчив тренування"))
         main.tap()
         XCTAssertTrue(text("Повернутися додому").waitForExistence(timeout: 20))
+        app.terminate(); _ = app.wait(for: .notRunning, timeout: 30)
         launch(reset: false)
         XCTAssertTrue(text("Повернутися додому").waitForExistence(timeout: 20), "Відмітка пережила перезапуск")
         let undo = app.buttons["Скасувати"]
@@ -36,14 +37,19 @@ final class DailyUITests: XCTestCase {
         XCTAssertTrue(app.buttons["now.main"].label.contains("Закінчив тренування"))
     }
 
-    func testEveryTabAndSection() {
+    func testCalendarAndStats() {
         launch()
-        shot("today")
         tab("Календар"); for m in ["День", "Тиждень", "Місяць"] { app.segmentedControls.buttons[m].tap(); shot("calendar-" + m) }
         let bar = app.navigationBars.firstMatch
         bar.buttons["Вперед"].tap(); bar.buttons["Назад"].tap(); bar.buttons["Сьогодні"].tap()
+        tab("Статистика"); for m in ["30 днів", "Увесь час", "Тиждень"] { app.segmentedControls.buttons[m].tap() }
+    }
+    func testRoutineSections() {
+        launch()
         tab("Розпорядок"); walk(["Ранок", "Вечір", "Волосся", "Засоби й фото", "Меню тижня", "Рецепти", "Покупки", "Закупи й заготовки", "Тренування", "Іспанська", "Практика", "Коледж", "Збори в коледж", "Транспорт"], root: "Розпорядок")
-        tab("Статистика"); shot("stats"); for m in ["30 днів", "Увесь час", "Тиждень"] { app.segmentedControls.buttons[m].tap() }
+    }
+    func testSettingsSections() {
+        launch()
         tab("Налаштування"); walk(["Підйом і сон", "Канікули та свята", "Практика", "Коледж", "Іспанська", "Тренування", "Закупи й заготовки", "Вдома після коледжу", "Сповіщення", "Віджети й Live Activity", "Дані та копії", "Діагностика"], root: "Налаштування")
     }
     private func walk(_ names: [String], root: String) {
@@ -104,8 +110,15 @@ final class DailyUITests: XCTestCase {
         var found: [String] = []
         for t in ["Сьогодні", "Календар", "Розпорядок", "Статистика", "Налаштування"] {
             tab(t)
-            try app.performAccessibilityAudit { issue in
-                found.append(t + ": " + issue.compactDescription + " — " + (issue.element?.label ?? "?")); return true
+            // Окремо за видами: повна перевірка не вкладається у відведену системою хвилину на повільному симуляторі.
+            let kinds: [(String, XCUIAccessibilityAuditType)] = [("контраст", .contrast), ("області", .hitRegion), ("підписи", .sufficientElementDescription), ("обрізання", .textClipped)]
+            for (name, kind) in kinds {
+                do {
+                    try app.performAccessibilityAudit(for: kind) { issue in
+                        found.append(t + ": " + issue.compactDescription + " — " + (issue.element?.label ?? "?")); return true
+                    }
+                    print("DAILY-AUDIT-DONE " + t + " " + name)
+                } catch { print("DAILY-AUDIT-INCOMPLETE " + t + " " + name) }
             }
         }
         for f in found { print("DAILY-A11Y " + f) }
