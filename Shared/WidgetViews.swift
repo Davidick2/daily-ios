@@ -172,9 +172,9 @@ struct LargeView: View {
                 Text(DailyFormat.weekday(v.date0).capitalized + ", " + DailyFormat.shortDay(v.date0)).font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)
             }
             Text(f.title).font(.system(size: 20, weight: .bold)).lineLimit(2)
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                if let end = f.end, end > v.date0 { WidgetDigits(from: v.date0, end: end, size: 34).frame(maxWidth: 140) }
-                Text(f.caption).font(.system(size: 13)).foregroundStyle(.secondary).lineLimit(2)
+            VStack(alignment: .leading, spacing: 0) {
+                if let end = f.end, end > v.date0 { WidgetDigits(from: v.date0, end: end, size: 34) }
+                Text(f.caption).font(.system(size: 13)).foregroundStyle(.secondary).lineLimit(1)
             }
             if button { WidgetActionButton(v: v) }
             Divider()
