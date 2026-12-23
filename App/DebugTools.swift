@@ -9,6 +9,7 @@ enum Fixture {
         guard let path = p.environment["DAILY_FIXTURE"], let text = try? String(contentsOfFile: path, encoding: .utf8) else { return }
         if p.arguments.contains("--daily-reset") {
             for u in [store.file, store.backup, store.defaults, store.snapshots, store.photos] { try? FileManager.default.removeItem(at: u) }
+            UserDefaults.standard.removeObject(forKey: "daily.cook.session")
         }
         if !FileManager.default.fileExists(atPath: store.defaults.path) { try? Data(text.utf8).write(to: store.defaults, options: .atomic) }
     }
@@ -33,11 +34,11 @@ struct WidgetGallery: View {
         ScrollView {
             if let v = model.engine.now() {
                 VStack(spacing: 14) {
-                    WidgetPreview(size: CGSize(width: 364, height: 170)) { MediumView(v: v, next: 2, button: true) }
-                    WidgetPreview(size: CGSize(width: 329, height: 155)) { MediumView(v: v, next: 3, button: true) }
-                    HStack { WidgetPreview(size: CGSize(width: 170, height: 170)) { SmallView(v: v) }; WidgetPreview(size: CGSize(width: 155, height: 155)) { SmallView(v: v) } }
-                    WidgetPreview(size: CGSize(width: 364, height: 382)) { LargeView(v: v, button: true) }
-                    WidgetPreview(size: CGSize(width: 190, height: 96)) { LockRectView(v: v) }
+                    WidgetPreview(size: CGSize(width: 364, height: 170), v: v) { MediumView(v: v, next: 2, button: true) }
+                    WidgetPreview(size: CGSize(width: 329, height: 155), v: v) { MediumView(v: v, next: 3, button: true) }
+                    HStack { WidgetPreview(size: CGSize(width: 170, height: 170), v: v) { SmallView(v: v) }; WidgetPreview(size: CGSize(width: 155, height: 155), v: v) { SmallView(v: v) } }
+                    WidgetPreview(size: CGSize(width: 364, height: 382), v: v) { LargeView(v: v, button: true) }
+                    WidgetPreview(size: CGSize(width: 190, height: 96), v: v) { LockRectView(v: v) }
                 }
                 .padding(.vertical, 16).frame(maxWidth: .infinity)
             }
@@ -49,6 +50,8 @@ struct WidgetGallery: View {
 /// Лише для знімків у симуляторі: --daily-sheet work або --daily-sheet YYYY-MM-DD.
 struct VisualTestSheet: ViewModifier {
     @State private var sheet: IdString?
+    /// Перша вигадана страва, у якої є кроки.
+    static var dish: VDish? { Engine.shared.dishes().first { !$0.steps.isEmpty } }
     func body(content: Content) -> some View {
         content
             .task {
@@ -63,6 +66,9 @@ struct VisualTestSheet: ViewModifier {
                 case "notify": NavigationStack { NotificationSettings() }
                 case "widget": WidgetGallery()
                 case "meals": NavigationStack { MealsView() }
+                case "dishes": NavigationStack { DishListView() }
+                case "dish": if let d = VisualTestSheet.dish { NavigationStack { DishView(d: d, closable: true) } }
+                case "cook": if let d = VisualTestSheet.dish { CookView(d: d) }
                 default: DayEditor(key: x.id)
                 }
             }

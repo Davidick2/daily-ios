@@ -46,11 +46,11 @@ struct SleepScreen: View {
         Section {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(alignment: .top) {
-                    hour("Підйом", s.wake, "sunrise")
+                    hour("Підйом", s.wake, "sunrise", .wake)
                     Spacer()
-                    hour("Сон", s.bed, "moon")
+                    hour("Сон", s.bed, "moon", .sleep)
                     Spacer()
-                    hour("Завтра", s.nextWake, "sunrise")
+                    hour("Завтра", s.nextWake, "sunrise", .wake)
                 }
                 Text("Сон до завтрашнього підйому: " + DailyFormat.dur(s.sleepMin)).font(.subheadline.weight(.medium).monospacedDigit())
             }
@@ -62,9 +62,10 @@ struct SleepScreen: View {
         } header: { Text("Діє на " + DailyFormat.dayMonth(DailyFormat.date(s.key))) }
     }
 
-    private func hour(_ title: String, _ value: String, _ symbol: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Label(title, systemImage: symbol).font(.caption).foregroundStyle(.secondary).labelStyle(.titleOnly)
+    private func hour(_ title: String, _ value: String, _ symbol: String, _ tone: DailyTone) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            IconTile(symbol: symbol, tone: tone, size: 34)
+            Text(title).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
             Text(value).font(.system(.title, design: .rounded).weight(.semibold).monospacedDigit()).lineLimit(1).minimumScaleFactor(0.6)
         }
         .accessibilityElement(children: .combine)

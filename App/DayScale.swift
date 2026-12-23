@@ -28,19 +28,44 @@ enum ScaleItem: Identifiable {
     }
 }
 
-struct DayScaleHeader: View {
-    let p: VProgress
+// MARK: - Стрічка дня
+
+/// Ліва «рейка»: кольорова капсула справи, висота якої залежить від тривалості, і лінія до наступної.
+enum DayRail {
+    static let width: CGFloat = 44
+    static func height(_ minutes: Double) -> CGFloat { min(112, max(44, 44 + (minutes - 20) * 0.45)) }
+}
+
+private struct RailLine: Shape {
+    func path(in r: CGRect) -> Path { Path { $0.move(to: CGPoint(x: r.midX, y: r.minY)); $0.addLine(to: CGPoint(x: r.midX, y: r.maxY)) } }
+}
+
+private struct RailBack: View {
+    var dashed = false
     var body: some View {
-        HStack(alignment: .firstTextBaseline) {
-            SectionTitle(text: "Шкала дня")
-            if p.total > 0 {
-                Text("Виконано \(p.done) з \(p.total)").font(.subheadline.monospacedDigit()).foregroundStyle(.secondary).fixedSize()
-            }
-        }
+        RailLine()
+            .stroke(Color.primary.opacity(dashed ? 0.32 : 0.14), style: StrokeStyle(lineWidth: dashed ? 3 : 2, lineCap: .round, dash: dashed ? [0.5, 8] : []))
+            .frame(width: DayRail.width)
+            .accessibilityHidden(true)
     }
 }
 
-/// Компактна шкала дня. Минуле згорнуте; вільний час — тихий проміжок без галочок.
+private struct RailCapsule: View {
+    let symbol: String
+    let tone: DailyTone
+    let height: CGFloat
+    var closed = false
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.system(size: 17, weight: .semibold))
+            .foregroundStyle(closed ? tone.color : tone.on)
+            .frame(width: DayRail.width, height: height)
+            .background { Capsule().fill(DailyPalette.back); Capsule().fill(closed ? tone.soft : tone.color) }
+            .accessibilityHidden(true)
+    }
+}
+
+/// Стрічка дня. Минуле згорнуте; вільний час — тихий проміжок без галочок.
 struct DayScale: View {
     @EnvironmentObject var model: AppModel
     @State private var showPast = false
@@ -53,20 +78,22 @@ struct DayScale: View {
         let items = ScaleItem.build(day.blocks)
         let past = today ? items.filter(isPast) : []
         let rest = today ? items.filter { !isPast($0) } : items
-        VStack(spacing: 8) {
+        VStack(alignment: .leading, spacing: 0) {
             if !past.isEmpty {
                 Button { showPast.toggle() } label: {
-                    HStack {
-                        Image(systemName: showPast ? "chevron.down" : "chevron.right").font(.footnote.weight(.semibold)).frame(width: 16)
-                        Text("Раніше сьогодні")
+                    HStack(spacing: 12) {
+                        Image(systemName: showPast ? "chevron.up" : "chevron.down").font(.footnote.weight(.bold)).frame(width: DayRail.width)
+                        Text("Раніше сьогодні").fontWeight(.semibold)
                         Spacer(minLength: 8)
                         Text(pastText(past)).foregroundStyle(.secondary).multilineTextAlignment(.trailing)
                     }
                     .font(.subheadline)
-                    .padding(.horizontal, 16).frame(minHeight: 44)
+                    .padding(.trailing, 14).frame(minHeight: 44)
+                    .background(DailyPalette.surface, in: Capsule())
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .padding(.bottom, 10)
                 .accessibilityValue(showPast ? "Розгорнуто" : "Згорнуто")
                 if showPast { ForEach(past) { row($0, today) } }
             }
@@ -77,8 +104,8 @@ struct DayScale: View {
     @ViewBuilder private func row(_ item: ScaleItem, _ today: Bool) -> some View {
         switch item {
         case .gap(let b): GapRow(b: b, now: b.id == currentId)
-        case .single(let b): Card(padding: 0) { BlockRow(b: b, key: day.key, now: b.id == currentId, today: today, onOpen: onOpen) }
-        case .group(let name, let list): GroupCard(name: name, list: list, key: day.key, currentId: currentId, today: today, onOpen: onOpen)
+        case .single(let b): BlockRow(b: b, key: day.key, now: b.id == currentId, today: today, onOpen: onOpen)
+        case .group(let name, let list): GroupRow(name: name, list: list, key: day.key, currentId: currentId, today: today, onOpen: onOpen)
         }
     }
 
@@ -92,29 +119,25 @@ struct DayScale: View {
     }
 }
 
-/// Вільний час: штрихова лінія й тривалість. Не відмічається і не впливає на статистику.
+/// Вільний час: крапки замість капсули й тривалість. Не відмічається і не впливає на статистику.
 struct GapRow: View {
     let b: VBlock
     let now: Bool
     var body: some View {
-        HStack(spacing: 12) {
-            Rectangle().fill(.clear).frame(width: 2, height: 28)
-                .overlay { GeometryReader { g in Path { p in p.move(to: .init(x: 1, y: 0)); p.addLine(to: .init(x: 1, y: g.size.height)) }.stroke(Color.secondary.opacity(0.5), style: StrokeStyle(lineWidth: 2, dash: [3, 4])) } }
-                .padding(.leading, 22)
-            VStack(alignment: .leading, spacing: 1) {
-                Text((now ? "Зараз вільно до " : "Вільно до ") + DailyFormat.hmMin(Int(min(b.e, 1439))) + " · " + DailyFormat.dur(Int(b.e - b.s)))
-                    .font(.subheadline.monospacedDigit()).foregroundStyle(now ? .primary : .secondary)
-                if !b.hint.isEmpty { Text(b.hint).font(.caption).foregroundStyle(.secondary) }
-            }
-            Spacer(minLength: 0)
+        VStack(alignment: .leading, spacing: 1) {
+            Text((now ? "Зараз вільно до " : "Вільно до ") + DailyFormat.hmMin(Int(min(b.e, 1439))) + " · " + DailyFormat.dur(Int(b.e - b.s)))
+                .font(.subheadline.weight(now ? .semibold : .regular).monospacedDigit()).foregroundStyle(now ? .primary : .secondary)
+            if !b.hint.isEmpty { Text(b.hint).font(.footnote).foregroundStyle(.secondary) }
         }
-        .padding(.vertical, 2)
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        .padding(.leading, DayRail.width + 12).padding(.vertical, 4)
+        .background(alignment: .leading) { RailBack(dashed: true) }
         .accessibilityElement(children: .combine)
     }
 }
 
-/// Чекліст суміжних кроків: одна назва, спільний час і час кожного кроку.
-struct GroupCard: View {
+/// Суміжні кроки під однією капсулою: назва, спільний час і час кожного кроку.
+struct GroupRow: View {
     let name: String
     let list: [VBlock]
     let key: String
@@ -122,68 +145,101 @@ struct GroupCard: View {
     let today: Bool
     let onOpen: (VBlock) -> Void
     var body: some View {
-        Card(padding: 0) {
+        let first = list.first, closed = list.allSatisfy(\.isClosed), now = list.contains { $0.id == currentId }
+        let tone = (list.first { $0.id == currentId } ?? first)?.tone ?? .care
+        HStack(alignment: .top, spacing: 12) {
+            RailCapsule(symbol: closed ? "checkmark" : (first?.symbol ?? "circle"), tone: tone, height: DayRail.height((list.last?.e ?? 0) - (first?.s ?? 0)), closed: closed)
             VStack(alignment: .leading, spacing: 0) {
-                HStack(alignment: .firstTextBaseline) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(DailyFormat.hmMin(Int(first?.s ?? 0)) + "–" + DailyFormat.hmMin(Int(min(list.last?.e ?? 0, 1439))))
+                        .font(.footnote.weight(.semibold).monospacedDigit()).foregroundStyle(now ? tone.color : .secondary)
                     Text(name).font(.headline)
-                    Spacer(minLength: 8)
-                    Text(DailyFormat.hmMin(Int(list.first?.s ?? 0)) + "–" + DailyFormat.hmMin(Int(min(list.last?.e ?? 0, 1439))))
-                        .font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
                 }
-                .padding(.horizontal, 16).padding(.top, 14).padding(.bottom, 4)
+                .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 2)
                 .accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
-                ForEach(list) { b in
-                    BlockRow(b: b, key: key, now: b.id == currentId, today: today, onOpen: onOpen)
-                    if b.id != list.last?.id { Divider().padding(.leading, 70) }
-                }
+                ForEach(list) { b in BlockRow(b: b, key: key, now: b.id == currentId, today: today, inGroup: true, onOpen: onOpen) }
             }
+            .padding(.bottom, 6)
+            .background(DailyPalette.surface, in: RoundedRectangle(cornerRadius: DailySpace.radius, style: .continuous))
         }
+        .padding(.bottom, 10)
+        .background(alignment: .leading) { RailBack() }
     }
 }
 
 struct BlockRow: View {
     @EnvironmentObject var model: AppModel
-    @Environment(\.dynamicTypeSize) private var type
-    @ScaledMetric(relativeTo: .subheadline) private var timeWidth: CGFloat = 46
     let b: VBlock
     let key: String
     let now: Bool
     let today: Bool
+    var inGroup = false
     let onOpen: (VBlock) -> Void
 
     var body: some View {
-        HStack(spacing: 4) {
-            Button { onOpen(b) } label: { content }
+        if inGroup { line } else {
+            HStack(alignment: .top, spacing: 12) {
+                RailCapsule(symbol: b.isDone ? "checkmark" : b.isClosed ? "minus" : b.symbol, tone: b.tone, height: DayRail.height(["night", "sleep"].contains(b.id) ? 40 : b.e - b.s), closed: b.isClosed)
+                line
+                    .padding(.vertical, now ? 2 : 0)
+                    .background(now ? b.tone.soft : .clear, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            }
+            .padding(.bottom, 10)
+            .background(alignment: .leading) { RailBack() }
+        }
+    }
+
+    private var line: some View {
+        HStack(spacing: 0) {
+            Button { onOpen(b) } label: { inGroup ? AnyView(step) : AnyView(content) }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("row." + b.id)
             if tickable { tick }
         }
-        .padding(.leading, 16).padding(.trailing, tickable ? 6 : 16)
-        .background(now ? DailyPalette.soft : .clear, in: RoundedRectangle(cornerRadius: DailySpace.radius, style: .continuous))
         .contextMenu { BlockMenu(b: b, key: key) }
     }
 
+    /// Окрема справа: час над назвою, пояснення під нею.
     private var content: some View {
-        let big = type.isAccessibilitySize
-        let layout = big ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 12))
-        return layout {
-            Text(DailyFormat.hmMin(Int(b.s)))
-                .font(.subheadline.weight(now ? .bold : .medium).monospacedDigit())
-                .foregroundStyle(now ? DailyPalette.accent : b.isClosed ? .secondary : .primary)
-                .lineLimit(1).fixedSize()
-                .frame(minWidth: big ? nil : timeWidth, alignment: .leading)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(b.title).font(.body.weight(now ? .semibold : .regular))
-                    .strikethrough(b.st == "skipped" || b.st == "cancelled", color: .secondary)
-                    .foregroundStyle(b.isClosed ? .secondary : .primary)
-                    .multilineTextAlignment(.leading)
+        VStack(alignment: .leading, spacing: 1) {
+            HStack(spacing: 6) {
+                Text(timeText).font(.footnote.weight(.semibold).monospacedDigit()).foregroundStyle(now ? b.tone.color : .secondary)
+                if now { Text("зараз").font(.caption2.weight(.bold)).foregroundStyle(b.tone.on).padding(.horizontal, 7).padding(.vertical, 2).background(b.tone.color, in: Capsule()) }
+            }
+            title.font(.body.weight(.semibold))
+            if !note.isEmpty { Text(note).font(.footnote.monospacedDigit()).foregroundStyle(.secondary).multilineTextAlignment(.leading) }
+        }
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        .padding(.leading, now ? 12 : 2)
+        .contentShape(Rectangle())
+    }
+
+    /// Крок усередині групи: коротка лінія «час — назва».
+    private var step: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Text(DailyFormat.hmMin(Int(b.s))).font(.subheadline.weight(now ? .bold : .medium).monospacedDigit()).foregroundStyle(now ? b.tone.color : .secondary).fixedSize()
+            VStack(alignment: .leading, spacing: 1) {
+                title.font(.subheadline.weight(now ? .semibold : .regular))
                 if !note.isEmpty { Text(note).font(.caption.monospacedDigit()).foregroundStyle(.secondary).multilineTextAlignment(.leading) }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            Spacer(minLength: 0)
         }
-        .padding(.vertical, 10)
-        .frame(minHeight: 44)
+        .padding(.leading, 14)
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
         .contentShape(Rectangle())
+    }
+
+    private var title: some View {
+        Text(b.title)
+            .strikethrough(b.st == "skipped" || b.st == "cancelled", color: .secondary)
+            .foregroundStyle(b.isClosed ? .secondary : .primary)
+            .multilineTextAlignment(.leading)
+    }
+
+    private var timeText: String {
+        let a = DailyFormat.hmMin(Int(b.s))
+        guard b.e - b.s >= 5, !["night", "sleep"].contains(b.id) else { return a }
+        return a + "–" + DailyFormat.hmMin(Int(min(b.e, 1439)))
     }
 
     /// Один рядок пояснення: тривалість, стан або місце.
@@ -207,14 +263,13 @@ struct BlockRow: View {
             if b.isClosed { model.act("reopen", b.id) } else { model.act(b.type == "manual" || b.id == "gym" ? "finish" : "done", b.id) }
         } label: {
             Image(systemName: b.isDone ? "checkmark.circle.fill" : b.isClosed ? "minus.circle" : "circle")
-                .font(.title3).foregroundStyle(b.isDone ? DailyPalette.accent : .secondary)
+                .font(.title2).foregroundStyle(b.isDone ? b.tone.color : .secondary)
                 .frame(width: 44, height: 44).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(b.isClosed ? "Повернути: " + b.title : "Виконано: " + b.title)
     }
 }
-
 /// Меню справи: виконано, пропустити, перенести.
 struct BlockMenu: View {
     @EnvironmentObject var model: AppModel
@@ -240,6 +295,7 @@ struct CheckRows: View {
     let b: VBlock
     let key: String
     var compact = false
+    var tone: DailyTone = .care
     var body: some View {
         let products = model.engine.care()?.products ?? []
         VStack(alignment: .leading, spacing: 0) {
@@ -249,7 +305,7 @@ struct CheckRows: View {
                     model.engine.toggleItem(key, block: b.id, index: i); model.changed()
                 } label: {
                     HStack(spacing: 10) {
-                        Image(systemName: on ? "checkmark.circle.fill" : "circle").font(.title3).foregroundStyle(on ? DailyPalette.accent : .secondary)
+                        Image(systemName: on ? "checkmark.circle.fill" : "circle").font(.title3).foregroundStyle(on ? tone.color : .secondary)
                         Text(s).font(compact ? .subheadline : .body).foregroundStyle(on ? .secondary : .primary).multilineTextAlignment(.leading)
                         Spacer(minLength: 4)
                         if let photo = DailyPhotos.thumb(products.first(where: { !$0.name.isEmpty && ($0.short == s || $0.name == s) })?.photo) {

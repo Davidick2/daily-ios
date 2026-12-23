@@ -116,6 +116,7 @@ struct RootView: View {
                     .transition(.move(edge: .top).combined(with: .opacity))
             }
         }
+        .fontDesign(.rounded)
         .animation(reduceMotion ? nil : .snappy, value: model.toast)
         .sheet(isPresented: Binding(get: { !model.conflicts.isEmpty }, set: { if !$0 { model.conflicts = [] } })) { ConflictSheet() }
         .sensoryFeedback(.success, trigger: model.haptic)

@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 
 // MARK: - Мова дизайну
-// Один акцент, дві площини (тло й картка), відступи кратні 4, великі цифри однакової ширини.
+// Кожна категорія має свій колір (DailyTone), дві площини (тло й картка), відступи кратні 4, округлий шрифт.
 
 enum DailyPalette {
     static let accent = Color(uiColor: UIColor { traits in
@@ -23,20 +23,21 @@ enum DailyPalette {
 enum DailySpace {
     static let edge: CGFloat = 16
     static let gap: CGFloat = 12
-    static let radius: CGFloat = 20
+    static let radius: CGFloat = 24
 }
 
 /// Головна дія екрана: на всю ширину, під великий палець.
 struct DailyPrimaryButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
+    var tone: DailyTone? = nil
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.body.weight(.semibold))
             .multilineTextAlignment(.center)
-            .foregroundStyle(DailyPalette.onAccent)
+            .foregroundStyle(tone?.on ?? DailyPalette.onAccent)
             .padding(.horizontal, 16).padding(.vertical, 8)
-            .frame(minHeight: 52)
-            .background(DailyPalette.accent.opacity(!enabled ? 0.4 : configuration.isPressed ? 0.75 : 1), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .frame(minHeight: 54)
+            .background((tone?.color ?? DailyPalette.accent).opacity(!enabled ? 0.4 : configuration.isPressed ? 0.75 : 1), in: Capsule())
             .contentShape(Rectangle())
     }
 }
@@ -50,7 +51,7 @@ struct DailySecondaryButtonStyle: ButtonStyle {
             .foregroundStyle(.primary)
             .padding(.horizontal, 12).padding(.vertical, 6)
             .frame(minHeight: 44)
-            .background(Color.primary.opacity(configuration.isPressed ? 0.16 : 0.07), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .background(Color.primary.opacity(configuration.isPressed ? 0.16 : 0.08), in: Capsule())
             .contentShape(Rectangle())
     }
 }
@@ -69,7 +70,7 @@ struct Card<Content: View>: View {
 struct SectionTitle: View {
     let text: String
     var body: some View {
-        Text(text).font(.title3.weight(.semibold))
+        Text(text).font(.title3.weight(.bold))
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.top, 12)
             .accessibilityAddTraits(.isHeader)
@@ -112,11 +113,12 @@ struct StatusText: View {
 struct ProgressRing: View {
     let value: Double
     var line: CGFloat = 6
+    var color: Color = DailyPalette.accent
     var body: some View {
         ZStack {
             Circle().stroke(DailyPalette.line, lineWidth: line)
             Circle().trim(from: 0, to: max(0.001, min(1, value)))
-                .stroke(DailyPalette.accent, style: StrokeStyle(lineWidth: line, lineCap: .round))
+                .stroke(color, style: StrokeStyle(lineWidth: line, lineCap: .round))
                 .rotationEffect(.degrees(-90))
         }
         .accessibilityHidden(true)
@@ -127,14 +129,15 @@ struct Pill: View {
     let text: String
     var symbol: String? = nil
     var strong = false
+    var tone: DailyTone? = nil
     var body: some View {
         HStack(spacing: 5) {
             if let s = symbol { Image(systemName: s).font(.caption2.weight(.semibold)) }
             Text(text).font(.footnote.weight(.medium))
         }
-        .foregroundStyle(strong ? DailyPalette.accent : .primary)
+        .foregroundStyle(tone?.color ?? (strong ? DailyPalette.accent : .primary))
         .padding(.horizontal, 10).padding(.vertical, 5)
-        .background(strong ? DailyPalette.soft : Color.primary.opacity(0.07), in: Capsule())
+        .background(tone?.soft ?? (strong ? DailyPalette.soft : Color.primary.opacity(0.07)), in: Capsule())
     }
 }
 
@@ -150,25 +153,111 @@ struct EmptyNote: View {
     }
 }
 
+/// Кольоровий значок категорії: однаковий у шкалі, розділах і налаштуваннях.
+struct IconTile: View {
+    let symbol: String
+    let tone: DailyTone
+    var solid = true
+    @ScaledMetric private var side: CGFloat
+    init(symbol: String, tone: DailyTone, size: CGFloat = 34, solid: Bool = true) {
+        self.symbol = symbol; self.tone = tone; self.solid = solid
+        _side = ScaledMetric(wrappedValue: size, relativeTo: .body)
+    }
+    var body: some View {
+        let w = min(side, 64)
+        Image(systemName: symbol)
+            .font(.system(size: w * 0.46, weight: .semibold))
+            .foregroundStyle(solid ? tone.on : tone.color)
+            .frame(width: w, height: w)
+            .background(solid ? tone.color : tone.soft, in: RoundedRectangle(cornerRadius: w * 0.32, style: .continuous))
+            .accessibilityHidden(true)
+    }
+}
+
 /// Рядок-вхід до розділу: значок, назва, короткий живий підпис.
 struct RowLabel: View {
     let title: String
     let symbol: String
     var note = ""
-    @ScaledMetric(relativeTo: .body) private var iconWidth: CGFloat = 28
+    var tone: DailyTone = .care
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Image(systemName: symbol).foregroundStyle(DailyPalette.accent).frame(width: iconWidth).accessibilityHidden(true)
+        HStack(spacing: 12) {
+            IconTile(symbol: symbol, tone: tone)
             VStack(alignment: .leading, spacing: 2) {
-                Text(title)
+                Text(title).foregroundStyle(Color.primary)
                 if !note.isEmpty { Text(note).font(.footnote.monospacedDigit()).foregroundStyle(.secondary) }
             }
         }
+        .padding(.vertical, 2)
     }
 }
 
+/// Плитка розділу: великий кольоровий значок, назва, що там сьогодні.
+struct SectionTile: View {
+    let title: String
+    let symbol: String
+    let tone: DailyTone
+    var note = ""
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            IconTile(symbol: symbol, tone: tone, size: 38)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.headline).foregroundStyle(Color.primary).multilineTextAlignment(.leading)
+                if !note.isEmpty { Text(note).font(.footnote.monospacedDigit()).foregroundStyle(.secondary).multilineTextAlignment(.leading).lineLimit(3) }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, minHeight: 118, maxHeight: .infinity, alignment: .topLeading)
+        .background(DailyPalette.surface, in: RoundedRectangle(cornerRadius: DailySpace.radius, style: .continuous))
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Дві колонки, а на великому тексті одна.
+struct TileGrid<Content: View>: View {
+    @Environment(\.dynamicTypeSize) private var type
+    @ViewBuilder var content: Content
+    var body: some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10, alignment: .top), count: type.isAccessibilitySize ? 1 : 2), spacing: 10) { content }
+    }
+}
+
+/// Горизонтальний вибір: дні тижня, типи страв.
+struct ChoiceChips<T: Hashable>: View {
+    let items: [(T, String)]
+    @Binding var pick: T
+    var tone: DailyTone = .care
+    var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(items, id: \.0) { value, name in
+                        Button { pick = value } label: {
+                            Text(name).font(.subheadline.weight(.semibold))
+                                .foregroundStyle(pick == value ? tone.on : .primary)
+                                .padding(.horizontal, 14).frame(minWidth: 44, minHeight: 40)
+                                .background(pick == value ? tone.color : DailyPalette.surface, in: Capsule())
+                                .contentShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(pick == value ? .isSelected : [])
+                        .id(value)
+                    }
+                }
+                .padding(.horizontal, DailySpace.edge)
+            }
+            .onAppear { proxy.scrollTo(pick, anchor: .center) }
+        }
+        .padding(.horizontal, -DailySpace.edge)
+    }
+}
 /// Режим дня коротко: канікули, практика, навчання.
 enum DailyModeText {
+    static func tone(_ kind: String) -> DailyTone {
+        switch kind { case "vacation", "holiday": return .wake; case "work": return .work; case "college": return .study; default: return .care }
+    }
     static func symbol(_ kind: String) -> String {
         switch kind { case "vacation": return "sun.max"; case "work": return "briefcase"; case "college": return "graduationcap"; default: return "calendar" }
     }

@@ -44,7 +44,11 @@ struct BlockSheet: View {
 
     private func header(_ b: VBlock, _ today: Bool) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Label(b.label, systemImage: b.symbol).font(.subheadline.weight(.semibold)).foregroundStyle(DailyPalette.accent)
+            HStack(spacing: 10) {
+                IconTile(symbol: b.symbol, tone: b.tone, size: 40)
+                Text(b.label).font(.subheadline.weight(.bold)).foregroundStyle(b.tone.color)
+            }
+            .padding(.bottom, 4)
             Text(b.title).font(.title2.weight(.bold))
             Text(timeLine(b, today))
                 .font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
@@ -62,17 +66,24 @@ struct BlockSheet: View {
                 Text("Плановий розклад, збережений у застосунку. Даних про затримки немає.").font(.caption).foregroundStyle(.secondary)
             }
         } else if b.cat == "meal", let meal = model.engine.meals(dow: DailyFormat.calendar.component(.weekday, from: DailyFormat.date(key)) - 1)?.menu.first(where: { $0.id == b.meal }) {
-            Section("Інгредієнти") {
-                ForEach(meal.rows, id: \.self) { Text($0) }
-                ForEach(meal.dishes, id: \.self) { id in
-                    if let dish = model.engine.dishes().first(where: { $0.id == id }) { NavigationLink("Рецепт і грамування") { DishView(d: dish) } }
-                }
-            }
+            recipe(b)
+            Section("Інгредієнти") { ForEach(meal.rows, id: \.self) { Text($0) } }
         } else if !b.items.isEmpty {
-            Section("Чекліст") { CheckRows(b: b, key: key) }
+            recipe(b)
+            Section("Чекліст") { CheckRows(b: b, key: key, tone: b.tone) }
             let products = (model.engine.care()?.products ?? []).filter { p in !p.name.isEmpty && b.items.contains { $0 == p.short || $0 == p.name } }
             if !products.isEmpty {
                 Section("Засоби") { ForEach(products) { p in NavigationLink(p.short ?? p.name) { ProductDetail(p: p) } } }
+            }
+        } else { recipe(b) }
+    }
+
+    /// Рецепти цієї їжі або того, що готується.
+    @ViewBuilder private func recipe(_ b: VBlock) -> some View {
+        let ids = b.dishes ?? [], list = model.engine.dishes().filter { ids.contains($0.id) }
+        if !list.isEmpty {
+            Section("Рецепт") {
+                ForEach(list) { x in NavigationLink { DishView(d: x) } label: { DishLabel(d: x) } }
             }
         }
     }

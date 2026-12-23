@@ -12,28 +12,28 @@ struct SettingsScreen: View {
                 if model.engine.hasPersonalData {
                     if let m = model.engine.mode() { Section { ModeSummary(m: m) } }
                     Section("Розклад") {
-                        NavigationLink { SleepScreen(start: model.todayKey) } label: { RowLabel(title: "Підйом і сон", symbol: "alarm", note: sleepNote) }
-                        NavigationLink { RangesScreen() } label: { RowLabel(title: "Канікули та свята", symbol: "sun.max", note: rangeNote) }
-                        if let w = model.engine.work() { NavigationLink { WorkView() } label: { RowLabel(title: "Практика", symbol: "briefcase", note: DailyModeText.range(w.from, w.to)) } }
-                        NavigationLink { CollegeView() } label: { RowLabel(title: "Коледж", symbol: "graduationcap") }
-                        NavigationLink { SessionsView(kind: "spanish") } label: { RowLabel(title: "Іспанська", symbol: "character.book.closed") }
-                        NavigationLink { SessionsView(kind: "gym") } label: { RowLabel(title: "Тренування", symbol: "dumbbell") }
-                        NavigationLink { ChoresEditor() } label: { RowLabel(title: "Закупи й заготовки", symbol: "cart") }
-                        NavigationLink { HomeByEditor() } label: { RowLabel(title: "Вдома після коледжу", symbol: "house") }
+                        NavigationLink { SleepScreen(start: model.todayKey) } label: { RowLabel(title: "Підйом і сон", symbol: "alarm", note: sleepNote, tone: .sleep) }
+                        NavigationLink { RangesScreen() } label: { RowLabel(title: "Канікули та свята", symbol: "sun.max", note: rangeNote, tone: .wake) }
+                        if let w = model.engine.work() { NavigationLink { WorkView() } label: { RowLabel(title: "Практика", symbol: "briefcase", note: DailyModeText.range(w.from, w.to), tone: .work) } }
+                        NavigationLink { CollegeView() } label: { RowLabel(title: "Коледж", symbol: "graduationcap", tone: .study) }
+                        NavigationLink { SessionsView(kind: "spanish") } label: { RowLabel(title: "Іспанська", symbol: "character.book.closed", tone: .study) }
+                        NavigationLink { SessionsView(kind: "gym") } label: { RowLabel(title: "Тренування", symbol: "dumbbell", tone: .gym) }
+                        NavigationLink { ChoresEditor() } label: { RowLabel(title: "Закупи й заготовки", symbol: "cart", tone: .home) }
+                        NavigationLink { HomeByEditor() } label: { RowLabel(title: "Вдома після коледжу", symbol: "house", tone: .road) }
                     }
                 } else {
                     Section { Text("Імпортуй свій розклад, щоб увімкнути календар, нагадування та віджети.").foregroundStyle(.secondary); ImportButton() }
                 }
                 Section("Нагадування й вигляд") {
-                    NavigationLink { NotificationSettings() } label: { RowLabel(title: "Сповіщення", symbol: "bell", note: model.engine.bool("notify.on") ? "" : "вимкнено") }
-                    NavigationLink { WidgetSettings() } label: { RowLabel(title: "Віджети й Live Activity", symbol: "square.grid.2x2") }
+                    NavigationLink { NotificationSettings() } label: { RowLabel(title: "Сповіщення", symbol: "bell", note: model.engine.bool("notify.on") ? "" : "вимкнено", tone: .gym) }
+                    NavigationLink { WidgetSettings() } label: { RowLabel(title: "Віджети й Live Activity", symbol: "square.grid.2x2", tone: .care) }
                     Picker(selection: Binding(get: { model.engine.string("app.theme").isEmpty ? "system" : model.engine.string("app.theme") }, set: { model.set("app.theme", $0) })) {
                         Text("Як у системі").tag("system"); Text("Світла").tag("light"); Text("Темна").tag("dark")
-                    } label: { RowLabel(title: "Тема", symbol: "circle.lefthalf.filled") }
+                    } label: { RowLabel(title: "Тема", symbol: "circle.lefthalf.filled", tone: .sleep) }
                 }
                 Section {
-                    NavigationLink { DataScreen() } label: { RowLabel(title: "Дані та копії", symbol: "externaldrive") }
-                    NavigationLink { DiagnosticsScreen() } label: { RowLabel(title: "Діагностика", symbol: "stethoscope", note: model.engine.loadNote) }
+                    NavigationLink { DataScreen() } label: { RowLabel(title: "Дані та копії", symbol: "externaldrive", tone: .road) }
+                    NavigationLink { DiagnosticsScreen() } label: { RowLabel(title: "Діагностика", symbol: "stethoscope", note: model.engine.loadNote, tone: .free) }
                 } footer: {
                     Text("Daily \(DailyShared.version) (\(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "")). Працює без інтернету, без аналітики й реклами.")
                 }
@@ -55,8 +55,13 @@ struct ModeSummary: View {
     let m: VMode
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Label("Активний режим", systemImage: DailyModeText.symbol(m.kind)).font(.subheadline.weight(.semibold)).foregroundStyle(DailyPalette.accent)
-            Text(m.name).font(.title3.weight(.bold))
+            HStack(spacing: 12) {
+                IconTile(symbol: DailyModeText.symbol(m.kind), tone: DailyModeText.tone(m.kind), size: 44)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Активний режим").font(.subheadline.weight(.semibold)).foregroundStyle(DailyModeText.tone(m.kind).color)
+                    Text(m.name).font(.title3.weight(.bold))
+                }
+            }
             let r = DailyModeText.range(m.from, m.to)
             if !r.isEmpty { Text(r + (m.tpl.isEmpty ? "" : " · шаблон «" + m.tpl + "»")).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary) }
             if !m.nextKey.isEmpty { Text(DailyModeText.next(m)).font(.subheadline.monospacedDigit()).padding(.top, 4); Text("Режим перемкнеться сам о 00:00.").font(.footnote).foregroundStyle(.secondary) }
@@ -95,8 +100,8 @@ struct DataScreen: View {
         Form {
             Section {
                 ImportButton()
-                Button { exportDoc = JSONDoc(text: model.engine.exportText()); exporting = true } label: { RowLabel(title: "Експорт повної копії", symbol: "square.and.arrow.up") }
-                NavigationLink { SnapshotsView() } label: { RowLabel(title: "Автоматичні копії", symbol: "clock.arrow.circlepath") }
+                Button { exportDoc = JSONDoc(text: model.engine.exportText()); exporting = true } label: { RowLabel(title: "Експорт повної копії", symbol: "square.and.arrow.up", tone: .road) }
+                NavigationLink { SnapshotsView() } label: { RowLabel(title: "Автоматичні копії", symbol: "clock.arrow.circlepath", tone: .free) }
             } footer: { Text("Перед імпортом Daily сам робить копію. Оновлення розкладу зберігає відмітки, фото, покупки й твої зміни.") }
             let unconfirmed = model.engine.unconfirmed()
             if !unconfirmed.isEmpty { Section("Потребує підтвердження") { ForEach(unconfirmed, id: \.self) { Text($0).font(.footnote) } } }
@@ -217,7 +222,7 @@ struct WidgetSettings: View {
         Form {
             if let v = model.engine.now() {
                 Section("Середній віджет зараз") {
-                    WidgetPreview(size: CGSize(width: 338, height: 158)) { MediumView(v: v, next: min(3, max(2, model.engine.int("app.widgetNext"))), button: model.engine.bool("app.widgetButton")) }
+                    WidgetPreview(size: CGSize(width: 338, height: 158), v: v) { MediumView(v: v, next: min(3, max(2, model.engine.int("app.widgetNext"))), button: model.engine.bool("app.widgetButton")) }
                         .frame(maxWidth: .infinity).listRowBackground(Color.clear).listRowInsets(EdgeInsets())
                 }
             }
@@ -238,10 +243,11 @@ struct WidgetSettings: View {
 
 struct WidgetPreview<Content: View>: View {
     let size: CGSize
+    var v: VView? = nil
     @ViewBuilder var content: Content
     var body: some View {
         content.padding(16).frame(width: size.width, height: size.height)
-            .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .background { WidgetBackdrop(v: v).clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous)) }
             .overlay { RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(DailyPalette.line) }
             .allowsHitTesting(false)
     }
