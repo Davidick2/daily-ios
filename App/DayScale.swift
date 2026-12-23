@@ -144,6 +144,7 @@ struct GroupCard: View {
 struct BlockRow: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.dynamicTypeSize) private var type
+    @ScaledMetric(relativeTo: .subheadline) private var timeWidth: CGFloat = 46
     let b: VBlock
     let key: String
     let now: Bool
@@ -169,7 +170,8 @@ struct BlockRow: View {
             Text(DailyFormat.hmMin(Int(b.s)))
                 .font(.subheadline.weight(now ? .bold : .medium).monospacedDigit())
                 .foregroundStyle(now ? DailyPalette.accent : b.isClosed ? .secondary : .primary)
-                .frame(width: big ? nil : 42, alignment: .leading)
+                .lineLimit(1).fixedSize()
+                .frame(minWidth: big ? nil : timeWidth, alignment: .leading)
             VStack(alignment: .leading, spacing: 2) {
                 Text(b.title).font(.body.weight(now ? .semibold : .regular))
                     .strikethrough(b.st == "skipped" || b.st == "cancelled", color: .secondary)

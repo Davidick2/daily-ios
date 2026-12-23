@@ -48,7 +48,7 @@ struct AskCard: View {
         VStack(alignment: .leading, spacing: 10) {
             Label(showDate ? "Уточнити · " + DailyFormat.dayMonth(DailyFormat.date(a.key)) : "Уточнити", systemImage: "questionmark.circle")
                 .font(.subheadline.weight(.semibold)).foregroundStyle(DailyPalette.accent)
-            Text(a.s.isEmpty ? a.title : "\(a.title), \(a.s)–\(a.e)").font(.headline)
+            Text(a.s.isEmpty || a.title.contains(a.s) ? a.title : "\(a.title), \(a.s)–\(a.e)").font(.headline)
             Text(a.text).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if custom {
                 PairPickers(pair: pair) { pair = $0 }

@@ -155,14 +155,14 @@ struct RowLabel: View {
     let title: String
     let symbol: String
     var note = ""
+    @ScaledMetric(relativeTo: .body) private var iconWidth: CGFloat = 28
     var body: some View {
-        Label {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Image(systemName: symbol).foregroundStyle(DailyPalette.accent).frame(width: iconWidth).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
                 if !note.isEmpty { Text(note).font(.footnote.monospacedDigit()).foregroundStyle(.secondary) }
             }
-        } icon: {
-            Image(systemName: symbol).foregroundStyle(DailyPalette.accent)
         }
     }
 }

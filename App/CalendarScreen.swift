@@ -37,7 +37,7 @@ struct CalendarScreen: View {
                     Button("Вперед", systemImage: "chevron.right") { shift(1) }
                 }
                 ToolbarItemGroup(placement: .topBarTrailing) {
-                    Button("Сьогодні") { anchor = DailyClock.now; selected = model.todayKey }
+                    Button("Сьогодні", systemImage: "sun.max") { anchor = DailyClock.now; selected = model.todayKey }
                     Menu("Додати", systemImage: "plus") {
                         Button("Нова подія", systemImage: "calendar.badge.plus") {
                             editing = VEvent(id: "", name: "", date: selected, s: "18:00", e: "19:00", place: "", note: "", rep: "none", until: nil, skip: [])
@@ -90,6 +90,14 @@ struct MonthGrid: View {
     let anchor: Date
     @Binding var selected: String
 
+    @ViewBuilder private func legend(_ periods: [DayPeriod], _ days: [VMonthDay]) -> some View {
+        ForEach(periods, id: \.self) { p in
+            HStack(spacing: 5) { RoundedRectangle(cornerRadius: 3).fill(p.fill).frame(width: 16, height: 12); Text(p.rawValue) }
+        }
+        if days.contains(where: \.ask) { HStack(spacing: 4) { Image(systemName: "questionmark"); Text("Уточнити") } }
+        if days.contains(where: \.changed) { HStack(spacing: 4) { Image(systemName: "pencil"); Text("Змінено") } }
+    }
+
     var body: some View {
         let c = DailyFormat.calendar, y = c.component(.year, from: anchor), m = c.component(.month, from: anchor)
         let days = model.engine.month(year: y, month0: m - 1), ranges = model.engine.ranges()
@@ -105,14 +113,11 @@ struct MonthGrid: View {
                     }
                 }
                 .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                HStack(spacing: 14) {
-                    ForEach(periods, id: \.self) { p in
-                        HStack(spacing: 5) { RoundedRectangle(cornerRadius: 3).fill(p.fill).frame(width: 16, height: 12); Text(p.rawValue) }
-                    }
-                    if days.contains(where: \.ask) { HStack(spacing: 4) { Image(systemName: "questionmark"); Text("Уточнити") } }
-                    if days.contains(where: \.changed) { HStack(spacing: 4) { Image(systemName: "pencil"); Text("Змінено") } }
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 14) { legend(periods, days) }
+                    VStack(alignment: .leading, spacing: 4) { legend(periods, days) }
                 }
-                .font(.caption).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.7)
+                .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 .accessibilityHidden(true)
             }
         }

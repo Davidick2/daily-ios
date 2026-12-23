@@ -113,11 +113,14 @@ struct NowPanel: View {
 
     private var heading: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Image(systemName: v.symbol).accessibilityHidden(true)
-                Text(v.label)
-                Spacer(minLength: 8)
-                if !v.time.isEmpty { Text(v.time).monospacedDigit().foregroundStyle(.secondary) }
+            // Великий текст: час переходить під назву категорії, а не розриває слова.
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    category
+                    Spacer(minLength: 8)
+                    hours
+                }
+                VStack(alignment: .leading, spacing: 2) { category; hours }
             }
             .font(.subheadline.weight(.semibold)).foregroundStyle(DailyPalette.accent)
             Text(v.title).font(.title2.weight(.bold)).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
@@ -125,6 +128,16 @@ struct NowPanel: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
+    }
+
+    private var category: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Image(systemName: v.symbol).accessibilityHidden(true)
+            Text(v.label).lineLimit(1)
+        }
+    }
+    @ViewBuilder private var hours: some View {
+        if !v.time.isEmpty { Text(v.time).monospacedDigit().lineLimit(1).foregroundStyle(Color.secondary) }
     }
 
     @ViewBuilder private var clock: some View {
