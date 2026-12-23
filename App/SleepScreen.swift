@@ -6,6 +6,7 @@ struct SleepScreen: View {
     @State private var key: String
     @State private var scope = "date"
     @State private var reset: ResetAsk?
+    @Environment(\.dynamicTypeSize) private var type
 
     struct ResetAsk: Identifiable { let field: String; let title: String; let r: VReset; var id: String { field } }
 
@@ -45,12 +46,18 @@ struct SleepScreen: View {
     private func applied(_ s: VSleep) -> some View {
         Section {
             VStack(alignment: .leading, spacing: 14) {
-                HStack(alignment: .top) {
+                if type.isAccessibilitySize {
                     hour("Підйом", s.wake, "sunrise", .wake)
-                    Spacer()
                     hour("Сон", s.bed, "moon", .sleep)
-                    Spacer()
                     hour("Завтра", s.nextWake, "sunrise", .wake)
+                } else {
+                    HStack(alignment: .top) {
+                        hour("Підйом", s.wake, "sunrise", .wake)
+                        Spacer()
+                        hour("Сон", s.bed, "moon", .sleep)
+                        Spacer()
+                        hour("Завтра", s.nextWake, "sunrise", .wake)
+                    }
                 }
                 Text("Сон до завтрашнього підйому: " + DailyFormat.dur(s.sleepMin)).font(.subheadline.weight(.medium).monospacedDigit())
             }
@@ -65,7 +72,7 @@ struct SleepScreen: View {
     private func hour(_ title: String, _ value: String, _ symbol: String, _ tone: DailyTone) -> some View {
         VStack(alignment: .leading, spacing: 5) {
             IconTile(symbol: symbol, tone: tone, size: 34)
-            Text(title).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            Text(title).font(.caption.weight(.semibold)).foregroundStyle(DailyPalette.quiet)
             Text(value).font(.system(.title, design: .rounded).weight(.semibold).monospacedDigit()).lineLimit(1).minimumScaleFactor(0.6)
         }
         .accessibilityElement(children: .combine)
@@ -73,7 +80,7 @@ struct SleepScreen: View {
     private func reason(_ title: String, _ text: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title).font(.subheadline)
-            Text(text).font(.footnote).foregroundStyle(.secondary)
+            Text(text).font(.footnote).foregroundStyle(DailyPalette.quiet)
         }
         .accessibilityElement(children: .combine)
     }
@@ -139,10 +146,10 @@ struct SleepScreen: View {
         Section {
             ForEach(s.steps) { x in
                 HStack(alignment: .firstTextBaseline) {
-                    Text(x.s + "–" + x.e).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
+                    Text(x.s + "–" + x.e).font(.subheadline.monospacedDigit()).foregroundStyle(DailyPalette.quiet)
                     Text(x.t)
                     Spacer(minLength: 4)
-                    Text("\(x.min) хв").font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
+                    Text("\(x.min) хв").font(.footnote.monospacedDigit()).foregroundStyle(DailyPalette.quiet)
                 }
                 .accessibilityElement(children: .combine)
             }

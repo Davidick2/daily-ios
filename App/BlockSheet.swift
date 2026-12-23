@@ -51,9 +51,9 @@ struct BlockSheet: View {
             .padding(.bottom, 4)
             Text(b.title).font(.title2.weight(.bold))
             Text(timeLine(b, today))
-                .font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
+                .font(.subheadline.monospacedDigit()).foregroundStyle(DailyPalette.quiet)
             if !b.sub.isEmpty { Text(b.sub).font(.subheadline) }
-            if !b.hint.isEmpty { Text(b.hint).font(.footnote).foregroundStyle(.secondary) }
+            if !b.hint.isEmpty { Text(b.hint).font(.footnote).foregroundStyle(DailyPalette.quiet) }
             if b.st != "planned" && !b.gap { StatusText(st: b.st) }
         }
         .padding(.vertical, 4)
@@ -63,7 +63,7 @@ struct BlockSheet: View {
         if !b.steps.isEmpty {
             Section("Маршрут") {
                 ForEach(Array(b.steps.enumerated()), id: \.offset) { _, s in LegRow(s: s) }
-                Text("Плановий розклад, збережений у застосунку. Даних про затримки немає.").font(.caption).foregroundStyle(.secondary)
+                Text("Плановий розклад, збережений у застосунку. Даних про затримки немає.").font(.caption).foregroundStyle(DailyPalette.quiet)
             }
         } else if b.cat == "meal", let meal = model.engine.meals(dow: DailyFormat.calendar.component(.weekday, from: DailyFormat.date(key)) - 1)?.menu.first(where: { $0.id == b.meal }) {
             recipe(b)
@@ -128,7 +128,7 @@ struct BlockSheet: View {
     /// Дії для дати, яку переглядають у Календарі.
     @ViewBuilder private func dateActions(_ b: VBlock) -> some View {
         if key < model.todayKey {
-            Text("День минув. Відмітки зберігаються в історії.").font(.subheadline).foregroundStyle(.secondary)
+            Text("День минув. Відмітки зберігаються в історії.").font(.subheadline).foregroundStyle(DailyPalette.quiet)
         } else if b.st == "cancelled" {
             button("Повернути в план цієї дати", "arrow.uturn.backward") { model.setDay(key, "cancel", ["id": b.id, "on": false] as [String: Any], "Повернуто") }
         } else if ["gym", "spanish", "work", "wake", "sleep", "night"].contains(b.id) || b.type == "fixed" {
@@ -174,8 +174,8 @@ struct LegRow: View {
             Text(DailyFormat.hmMin(Int(s.s))).font(.subheadline.weight(.semibold).monospacedDigit())
             VStack(alignment: .leading, spacing: 2) {
                 Text(s.t).font(.subheadline.weight(.medium))
-                if !s.sub.isEmpty { Text(s.sub).font(.caption).foregroundStyle(.secondary) }
-                ForEach(s.items, id: \.self) { Text($0).font(.caption).foregroundStyle(.secondary) }
+                if !s.sub.isEmpty { Text(s.sub).font(.caption).foregroundStyle(DailyPalette.quiet) }
+                ForEach(s.items, id: \.self) { Text($0).font(.caption).foregroundStyle(DailyPalette.quiet) }
             }
         }
         .accessibilityElement(children: .combine)

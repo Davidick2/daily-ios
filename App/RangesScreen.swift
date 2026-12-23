@@ -21,7 +21,7 @@ struct RangesScreen: View {
                     ForEach(templates) { t in
                         VStack(alignment: .leading, spacing: 2) {
                             Text(t.name)
-                            Text("Підйом \(t.wake), сон \(t.bed)" + (t.def ? " · типовий для нових канікул" : "")).font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
+                            Text("Підйом \(t.wake), сон \(t.bed)" + (t.def ? " · типовий для нових канікул" : "")).font(.footnote.monospacedDigit()).foregroundStyle(DailyPalette.quiet)
                         }
                         .swipeActions {
                             Button("Копія") { let r = model.engine.copyTemplate(t.id, name: t.name + " · копія"); model.finish(r, "Копію створено") }
@@ -40,7 +40,7 @@ struct RangesScreen: View {
     @ViewBuilder private func section(_ title: String, _ list: [VRange], _ empty: String) -> some View {
         if !list.isEmpty || !empty.isEmpty {
             Section(title) {
-                if list.isEmpty { Text(empty).foregroundStyle(.secondary) }
+                if list.isEmpty { Text(empty).foregroundStyle(DailyPalette.quiet) }
                 ForEach(list) { row($0) }
             }
         }
@@ -51,7 +51,7 @@ struct RangesScreen: View {
             HStack {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(r.name).font(.body.weight(.medium))
-                    Text(DailyModeText.range(r.from, r.to)).font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
+                    Text(DailyModeText.range(r.from, r.to)).font(.footnote.monospacedDigit()).foregroundStyle(DailyPalette.quiet)
                     if !r.tplName.isEmpty { Text("Шаблон «\(r.tplName)»" + (r.changed ? " · є власні години" : "")).font(.footnote).foregroundStyle(DailyPalette.accent) }
                     else if !r.suggest.isEmpty { Text("Можна застосувати шаблон канікул").font(.footnote).foregroundStyle(DailyPalette.accent) }
                 }
@@ -140,7 +140,7 @@ struct ConflictSheet: View {
                         VStack(alignment: .leading, spacing: 8) {
                             Text(c.title).font(.headline)
                             Text("У тебе: " + c.mine).font(.subheadline)
-                            Text("В оновленні: " + c.plan).font(.subheadline).foregroundStyle(.secondary)
+                            Text("В оновленні: " + c.plan).font(.subheadline).foregroundStyle(DailyPalette.quiet)
                             HStack(spacing: 8) {
                                 Button { drop(c) } label: { Text("Залишити моє").frame(maxWidth: .infinity) }
                                 Button { if model.finish(model.engine.resetPath(c.path), "Взято з оновлення") { drop(c) } } label: { Text("Взяти нове").frame(maxWidth: .infinity) }

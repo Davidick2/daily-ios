@@ -77,7 +77,7 @@ struct DayHeader: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .center, spacing: 12) {
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(parts.first ?? title).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                    Text(parts.first ?? title).font(.subheadline.weight(.semibold)).foregroundStyle(DailyPalette.quiet)
                     Text(parts.count > 1 ? parts[1] : title).font(.largeTitle.weight(.heavy)).fixedSize(horizontal: false, vertical: true)
                 }
                 .accessibilityElement(children: .combine)
@@ -125,12 +125,11 @@ struct WeekStrip: View {
                 let now = d.key == today, past = d.key < today
                 Button { model.calendarKey = d.key; model.tab = .calendar } label: {
                     VStack(spacing: 4) {
-                        Text(DailyFormat.weekday(DailyFormat.date(d.key))).font(.caption2.weight(.semibold)).opacity(now ? 1 : 0.7)
+                        Text(DailyFormat.weekday(DailyFormat.date(d.key))).font(.caption2.weight(.semibold)).foregroundStyle(now ? DailyPalette.onAccent : DailyPalette.quiet)
                         Text(String(Int(d.key.suffix(2)) ?? 0)).font(.headline.monospacedDigit())
-                        DayDots(d: d, plain: now)
+                        DayDots(d: d, plain: now).opacity(past ? 0.55 : 1)
                     }
-                    .foregroundStyle(now ? DailyPalette.onAccent : .primary)
-                    .opacity(past ? 0.6 : 1)
+                    .foregroundStyle(now ? DailyPalette.onAccent : past ? DailyPalette.quiet : .primary)
                     .frame(maxWidth: .infinity).padding(.vertical, 8)
                     .background(now ? DailyPalette.accent : DailyPalette.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                     .contentShape(Rectangle())
@@ -302,7 +301,7 @@ struct LeaveRow: View {
             Text(text).font(.headline.monospacedDigit())
             Spacer(minLength: 8)
             VStack(alignment: .trailing, spacing: 0) {
-                Text("через").font(.caption).foregroundStyle(.secondary)
+                Text("через").font(.caption).foregroundStyle(DailyPalette.quiet)
                 Text(timerInterval: min(DailyClock.now, at)...at, countsDown: true).font(.headline.monospacedDigit()).multilineTextAlignment(.trailing).frame(maxWidth: 90, alignment: .trailing)
             }
         }
@@ -315,7 +314,7 @@ struct LeaveRow: View {
 struct WarnRow: View {
     let text: String
     var body: some View {
-        Label(text, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(.secondary)
+        Label(text, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(DailyPalette.quiet)
             .padding(.horizontal, 4).frame(maxWidth: .infinity, alignment: .leading)
     }
 }
@@ -329,7 +328,7 @@ struct DiffCard: View {
         Card {
             VStack(alignment: .leading, spacing: 10) {
                 Text(diff.title + ": твій запис відрізняється від плану").font(.headline)
-                Text("У тебе \(diff.mine), у плані канікул \(diff.plan). Зараз діє твій запис.").font(.subheadline).foregroundStyle(.secondary)
+                Text("У тебе \(diff.mine), у плані канікул \(diff.plan). Зараз діє твій запис.").font(.subheadline).foregroundStyle(DailyPalette.quiet)
                 HStack(spacing: 8) {
                     Button { model.finish(model.engine.settle(key, diff.id, keep: true)) } label: { Text("Залишити моє").frame(maxWidth: .infinity) }
                     Button { model.finish(model.engine.settle(key, diff.id, keep: false)) } label: { Text("Взяти план").frame(maxWidth: .infinity) }

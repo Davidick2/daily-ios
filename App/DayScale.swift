@@ -85,7 +85,7 @@ struct DayScale: View {
                         Image(systemName: showPast ? "chevron.up" : "chevron.down").font(.footnote.weight(.bold)).frame(width: DayRail.width)
                         Text("Раніше сьогодні").fontWeight(.semibold)
                         Spacer(minLength: 8)
-                        Text(pastText(past)).foregroundStyle(.secondary).multilineTextAlignment(.trailing)
+                        Text(pastText(past)).foregroundStyle(DailyPalette.quiet).multilineTextAlignment(.trailing)
                     }
                     .font(.subheadline)
                     .padding(.trailing, 14).frame(minHeight: 44)
@@ -126,8 +126,8 @@ struct GapRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 1) {
             Text((now ? "Зараз вільно до " : "Вільно до ") + DailyFormat.hmMin(Int(min(b.e, 1439))) + " · " + DailyFormat.dur(Int(b.e - b.s)))
-                .font(.subheadline.weight(now ? .semibold : .regular).monospacedDigit()).foregroundStyle(now ? .primary : .secondary)
-            if !b.hint.isEmpty { Text(b.hint).font(.footnote).foregroundStyle(.secondary) }
+                .font(.subheadline.weight(now ? .semibold : .regular).monospacedDigit()).foregroundStyle(now ? Color.primary : DailyPalette.quiet)
+            if !b.hint.isEmpty { Text(b.hint).font(.footnote).foregroundStyle(DailyPalette.quiet) }
         }
         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
         .padding(.leading, DayRail.width + 12).padding(.vertical, 4)
@@ -152,7 +152,7 @@ struct GroupRow: View {
             VStack(alignment: .leading, spacing: 0) {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(DailyFormat.hmMin(Int(first?.s ?? 0)) + "–" + DailyFormat.hmMin(Int(min(list.last?.e ?? 0, 1439))))
-                        .font(.footnote.weight(.semibold).monospacedDigit()).foregroundStyle(now ? tone.color : .secondary)
+                        .font(.footnote.weight(.semibold).monospacedDigit()).foregroundStyle(now ? tone.color : DailyPalette.quiet)
                     Text(name).font(.headline)
                 }
                 .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 2)
@@ -203,11 +203,11 @@ struct BlockRow: View {
     private var content: some View {
         VStack(alignment: .leading, spacing: 1) {
             HStack(spacing: 6) {
-                Text(timeText).font(.footnote.weight(.semibold).monospacedDigit()).foregroundStyle(now ? b.tone.color : .secondary)
+                Text(timeText).font(.footnote.weight(.semibold).monospacedDigit()).foregroundStyle(now ? b.tone.color : DailyPalette.quiet)
                 if now { Text("зараз").font(.caption2.weight(.bold)).foregroundStyle(b.tone.on).padding(.horizontal, 7).padding(.vertical, 2).background(b.tone.color, in: Capsule()) }
             }
             title.font(.body.weight(.semibold))
-            if !note.isEmpty { Text(note).font(.footnote.monospacedDigit()).foregroundStyle(.secondary).multilineTextAlignment(.leading) }
+            if !note.isEmpty { Text(note).font(.footnote.monospacedDigit()).foregroundStyle(DailyPalette.quiet).multilineTextAlignment(.leading) }
         }
         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
         .padding(.leading, now ? 12 : 2)
@@ -217,10 +217,10 @@ struct BlockRow: View {
     /// Крок усередині групи: коротка лінія «час — назва».
     private var step: some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Text(DailyFormat.hmMin(Int(b.s))).font(.subheadline.weight(now ? .bold : .medium).monospacedDigit()).foregroundStyle(now ? b.tone.color : .secondary).fixedSize()
+            Text(DailyFormat.hmMin(Int(b.s))).font(.subheadline.weight(now ? .bold : .medium).monospacedDigit()).foregroundStyle(now ? b.tone.color : DailyPalette.quiet).fixedSize()
             VStack(alignment: .leading, spacing: 1) {
                 title.font(.subheadline.weight(now ? .semibold : .regular))
-                if !note.isEmpty { Text(note).font(.caption.monospacedDigit()).foregroundStyle(.secondary).multilineTextAlignment(.leading) }
+                if !note.isEmpty { Text(note).font(.caption.monospacedDigit()).foregroundStyle(DailyPalette.quiet).multilineTextAlignment(.leading) }
             }
             Spacer(minLength: 0)
         }
@@ -232,7 +232,7 @@ struct BlockRow: View {
     private var title: some View {
         Text(b.title)
             .strikethrough(b.st == "skipped" || b.st == "cancelled", color: .secondary)
-            .foregroundStyle(b.isClosed ? .secondary : .primary)
+            .foregroundStyle(b.isClosed ? DailyPalette.quiet : Color.primary)
             .multilineTextAlignment(.leading)
     }
 
@@ -263,7 +263,7 @@ struct BlockRow: View {
             if b.isClosed { model.act("reopen", b.id) } else { model.act(b.type == "manual" || b.id == "gym" ? "finish" : "done", b.id) }
         } label: {
             Image(systemName: b.isDone ? "checkmark.circle.fill" : b.isClosed ? "minus.circle" : "circle")
-                .font(.title2).foregroundStyle(b.isDone ? b.tone.color : .secondary)
+                .font(.title2).foregroundStyle(b.isDone ? b.tone.color : DailyPalette.quiet)
                 .frame(width: 44, height: 44).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -305,8 +305,8 @@ struct CheckRows: View {
                     model.engine.toggleItem(key, block: b.id, index: i); model.changed()
                 } label: {
                     HStack(spacing: 10) {
-                        Image(systemName: on ? "checkmark.circle.fill" : "circle").font(.title3).foregroundStyle(on ? tone.color : .secondary)
-                        Text(s).font(compact ? .subheadline : .body).foregroundStyle(on ? .secondary : .primary).multilineTextAlignment(.leading)
+                        Image(systemName: on ? "checkmark.circle.fill" : "circle").font(.title3).foregroundStyle(on ? tone.color : DailyPalette.quiet)
+                        Text(s).font(compact ? .subheadline : .body).foregroundStyle(on ? DailyPalette.quiet : Color.primary).multilineTextAlignment(.leading)
                         Spacer(minLength: 4)
                         if let photo = DailyPhotos.thumb(products.first(where: { !$0.name.isEmpty && ($0.short == s || $0.name == s) })?.photo) {
                             Image(uiImage: photo).resizable().scaledToFill().frame(width: 36, height: 36).clipShape(RoundedRectangle(cornerRadius: 8)).accessibilityHidden(true)

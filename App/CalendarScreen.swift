@@ -5,6 +5,7 @@ enum CalMode: String, CaseIterable, Identifiable { case day = "День", week =
 
 struct CalendarScreen: View {
     @EnvironmentObject var model: AppModel
+    @Environment(\.dynamicTypeSize) private var type
     @State private var mode: CalMode = .month
     @State private var selected = DailyFormat.key(DailyClock.now)
     @State private var anchor = DailyClock.now
@@ -54,7 +55,7 @@ struct CalendarScreen: View {
 
     private var title: String {
         switch mode {
-        case .month: return DailyFormat.monthYear(anchor)
+        case .month: return type.isAccessibilitySize ? String(DailyFormat.monthYear(anchor).split(separator: " ").first ?? "") : DailyFormat.monthYear(anchor)
         case .week:
             let start = cal.dateInterval(of: .weekOfYear, for: anchor)?.start ?? anchor
             return DailyFormat.shortDay(start) + " – " + DailyFormat.shortDay(cal.date(byAdding: .day, value: 6, to: start) ?? start)
@@ -110,7 +111,7 @@ struct DayDots: View {
         HStack(spacing: 3) {
             ForEach(DayDots.tones(d), id: \.self) { t in Circle().fill(plain ? DailyPalette.onAccent : t.color).frame(width: 6, height: 6) }
             if d.ask { Image(systemName: "questionmark").font(.system(size: 9, weight: .heavy)).foregroundStyle(plain ? DailyPalette.onAccent : DailyTone.wake.color) }
-            if d.changed { Image(systemName: "pencil").font(.system(size: 8, weight: .heavy)).foregroundStyle(plain ? DailyPalette.onAccent : .secondary) }
+            if d.changed { Image(systemName: "pencil").font(.system(size: 8, weight: .heavy)).foregroundStyle(plain ? DailyPalette.onAccent : DailyPalette.quiet) }
         }
         .frame(height: 10)
         .accessibilityHidden(true)
@@ -143,7 +144,7 @@ struct MonthGrid: View {
         Card(padding: 12) {
             VStack(alignment: .leading, spacing: 12) {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 0), count: 7), spacing: 6) {
-                    ForEach(["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Нд"], id: \.self) { Text($0).font(.caption.weight(.semibold)).foregroundStyle(.secondary) }
+                    ForEach(["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Нд"], id: \.self) { Text($0).font(.caption.weight(.semibold)).foregroundStyle(DailyPalette.quiet) }
                     ForEach(0..<lead, id: \.self) { Color.clear.frame(height: 52).id("lead\($0)") }
                     ForEach(Array(days.enumerated()), id: \.element.id) { i, d in
                         let p = DayPeriod.of(d, ranges), col = (lead + i) % 7
@@ -155,7 +156,7 @@ struct MonthGrid: View {
                 }
                 .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 FlowRow(spacing: 12, line: 6) { legend(periods, days) }
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(DailyPalette.quiet)
                     .accessibilityHidden(true)
             }
         }
@@ -296,7 +297,7 @@ struct DayDetail: View {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(DailyFormat.title(DailyFormat.date(key))).font(.title2.weight(.bold)).fixedSize(horizontal: false, vertical: true)
-                    if let i = d?.info { Text(i.label + (i.tpl.isEmpty ? "" : " · шаблон «" + i.tpl + "»")).font(.subheadline).foregroundStyle(.secondary) }
+                    if let i = d?.info { Text(i.label + (i.tpl.isEmpty ? "" : " · шаблон «" + i.tpl + "»")).font(.subheadline).foregroundStyle(DailyPalette.quiet) }
                     if let d {
                         FlowRow(spacing: 6, line: 6) {
                             Pill(text: "Підйом " + DailyFormat.hm(d.wakeMs), symbol: "sunrise", tone: .wake)

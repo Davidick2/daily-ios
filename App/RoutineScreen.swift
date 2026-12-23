@@ -98,7 +98,7 @@ struct NextDishCard: View {
                     if !d.facts.isEmpty { Text(d.facts).font(.subheadline.monospacedDigit()).foregroundStyle(Color.primary.opacity(0.72)) }
                 }
                 Spacer(minLength: 0)
-                Image(systemName: "chevron.right").font(.footnote.weight(.bold)).foregroundStyle(.secondary).accessibilityHidden(true)
+                Image(systemName: "chevron.right").font(.footnote.weight(.bold)).foregroundStyle(DailyPalette.quiet).accessibilityHidden(true)
             }
             .padding(18)
             .background {
@@ -133,7 +133,7 @@ struct CareRoutineView: View {
             ForEach(entry.lists, id: \.self) { name in
                 Section {
                     let items = c?.lists[name] ?? []
-                    if items.isEmpty { Text("Порожньо").foregroundStyle(.secondary) }
+                    if items.isEmpty { Text("Порожньо").foregroundStyle(DailyPalette.quiet) }
                     ForEach(Array(items.enumerated()), id: \.offset) { i, it in
                         if !it.id.isEmpty, let p = c?.products.first(where: { $0.id == it.id }) {
                             NavigationLink { ProductDetail(p: p) } label: { StepRow(n: i + 1, text: it.text, sub: p.how ?? "", photo: p.photo) }
@@ -146,10 +146,10 @@ struct CareRoutineView: View {
                 }
             }
             if entry.id == "hair" {
-                Section { Text(washDaysText()).font(.footnote).foregroundStyle(.secondary) }
+                Section { Text(washDaysText()).font(.footnote).foregroundStyle(DailyPalette.quiet) }
             }
             if entry.id == "evening", let c, !c.notAdded.isEmpty {
-                Section("Не додано без твого підтвердження") { ForEach(c.notAdded, id: \.self) { Text($0).foregroundStyle(.secondary) } }
+                Section("Не додано без твого підтвердження") { ForEach(c.notAdded, id: \.self) { Text($0).foregroundStyle(DailyPalette.quiet) } }
             }
         }
         .navigationTitle(entry.title)
@@ -179,7 +179,7 @@ struct StepRow: View {
             Text("\(n)").font(.footnote.weight(.bold).monospacedDigit()).foregroundStyle(DailyTone.care.color).frame(width: 28, height: 28).background(DailyTone.care.soft, in: Circle())
             VStack(alignment: .leading, spacing: 2) {
                 Text(text)
-                if !sub.isEmpty { Text(sub).font(.caption).foregroundStyle(.secondary).lineLimit(2) }
+                if !sub.isEmpty { Text(sub).font(.caption).foregroundStyle(DailyPalette.quiet).lineLimit(2) }
             }
             Spacer()
             if let ui = DailyPhotos.thumb(photo) {
@@ -208,10 +208,10 @@ struct ProductsView: View {
                             }
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(p.name).lineLimit(2)
-                                Text(p.when ?? "").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                Text(p.when ?? "").font(.caption).foregroundStyle(DailyPalette.quiet).lineLimit(1)
                             }
                             Spacer()
-                            if p.off == true { Text("Вимкнено").font(.caption).foregroundStyle(.secondary) }
+                            if p.off == true { Text("Вимкнено").font(.caption).foregroundStyle(DailyPalette.quiet) }
                         }
                     }
                 }
@@ -238,16 +238,16 @@ struct ProductDetail: View {
             }
             Section {
                 Text(cur.name).font(.headline)
-                if let purpose = cur.purpose { Text(purpose).foregroundStyle(.secondary) }
+                if let purpose = cur.purpose { Text(purpose).foregroundStyle(DailyPalette.quiet) }
                 if let w = cur.when, !w.isEmpty { LabeledContent("Коли", value: w) }
-                if let h = cur.how, !h.isEmpty { VStack(alignment: .leading, spacing: 4) { Text("Як і скільки").font(.caption).foregroundStyle(.secondary); Text(h) } }
-                if let warning = cur.caution, !warning.isEmpty { Label(warning, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(.secondary) }
-                if cur.confirmed == false { Label("Інструкцію не підтверджено офіційним джерелом", systemImage: "questionmark.circle").font(.footnote).foregroundStyle(.secondary) }
+                if let h = cur.how, !h.isEmpty { VStack(alignment: .leading, spacing: 4) { Text("Як і скільки").font(.caption).foregroundStyle(DailyPalette.quiet); Text(h) } }
+                if let warning = cur.caution, !warning.isEmpty { Label(warning, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(DailyPalette.quiet) }
+                if cur.confirmed == false { Label("Інструкцію не підтверджено офіційним джерелом", systemImage: "questionmark.circle").font(.footnote).foregroundStyle(DailyPalette.quiet) }
                 if let s = cur.source, let url = URL(string: s), url.scheme == "https" { Link("Інструкція виробника", destination: url) }
-                else if let s = cur.source, !s.isEmpty { Text(s).font(.caption).foregroundStyle(.secondary) }
+                else if let s = cur.source, !s.isEmpty { Text(s).font(.caption).foregroundStyle(DailyPalette.quiet) }
             }
             Section {
-                if cur.medication == true { Text("Нагадування вимкнені до підтвердження схеми лікарем.").font(.footnote).foregroundStyle(.secondary) }
+                if cur.medication == true { Text("Нагадування вимкнені до підтвердження схеми лікарем.").font(.footnote).foregroundStyle(DailyPalette.quiet) }
                 else { Toggle("Використовую", isOn: Binding(get: { cur.off != true }, set: { on in setOff(!on) })) }
             } footer: { Text("Вимкнений засіб зникає з чеклістів, але лишається в списку.") }
         }
@@ -329,7 +329,7 @@ struct MealSafetyView: View {
         List {
             if let w = i?.weigh, !w.isEmpty { Section("Зважування") { Text(w) } }
             Section("Безпека") { ForEach(i?.safety ?? [], id: \.self) { Text($0) } }
-            if let s = i?.source { Section { Text(s).font(.caption).foregroundStyle(.secondary) } }
+            if let s = i?.source { Section { Text(s).font(.caption).foregroundStyle(DailyPalette.quiet) } }
         }
         .navigationTitle("Зберігання")
     }
@@ -353,7 +353,7 @@ struct ShopView: View {
                         .frame(width: 56, height: 56)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(open.isEmpty ? "Усе куплено" : "Залишилося купити: \(open.count)").font(.headline.monospacedDigit())
-                            Text("Куплено \(bought.count) · є вдома \(home.count) · усього \(items.count)").font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
+                            Text("Куплено \(bought.count) · є вдома \(home.count) · усього \(items.count)").font(.footnote.monospacedDigit()).foregroundStyle(DailyPalette.quiet)
                         }
                     }
                     .padding(.vertical, 4)
@@ -374,10 +374,10 @@ struct ShopView: View {
     private func row(_ it: VShopItem) -> some View {
         Button { model.engine.shopMark(it.id, it.have && !it.bought ? "have" : "bought"); model.changed() } label: {
             HStack(spacing: 12) {
-                Image(systemName: it.bought ? "checkmark.circle.fill" : it.have ? "house.circle.fill" : "circle").font(.title3).foregroundStyle(it.bought || it.have ? DailyTone.home.color : .secondary)
+                Image(systemName: it.bought ? "checkmark.circle.fill" : it.have ? "house.circle.fill" : "circle").font(.title3).foregroundStyle(it.bought || it.have ? DailyTone.home.color : DailyPalette.quiet)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(it.text).strikethrough(it.bought, color: .secondary).foregroundStyle(it.bought ? .secondary : .primary)
-                    if !it.es.isEmpty { Text(it.es).font(.footnote).foregroundStyle(.secondary) }
+                    Text(it.text).strikethrough(it.bought, color: .secondary).foregroundStyle(it.bought ? DailyPalette.quiet : Color.primary)
+                    if !it.es.isEmpty { Text(it.es).font(.footnote).foregroundStyle(DailyPalette.quiet) }
                 }
                 Spacer(minLength: 0)
             }
@@ -400,22 +400,22 @@ struct CollegeView: View {
         List {
             Section {
                 Text(c["name"] as? String ?? "").font(.headline)
-                Text(c["group"] as? String ?? "").foregroundStyle(.secondary)
+                Text(c["group"] as? String ?? "").foregroundStyle(DailyPalette.quiet)
             }
             ForEach([1, 2, 3, 4, 5], id: \.self) { d in
                 let L = lessons[String(d)] as? [[String: Any]] ?? []
                 Section(weekdayNames[d]) {
                     ForEach(Array(L.enumerated()), id: \.offset) { _, l in
                         HStack {
-                            Text((l["s"] as? String ?? "") + "–" + (l["e"] as? String ?? "")).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
+                            Text((l["s"] as? String ?? "") + "–" + (l["e"] as? String ?? "")).font(.subheadline.monospacedDigit()).foregroundStyle(DailyPalette.quiet)
                             let code = l["name"] as? String ?? ""
-                            VStack(alignment: .leading) { Text(code).font(.subheadline.weight(.medium)); if let n = names[code] { Text(n).font(.caption).foregroundStyle(.secondary) } }
+                            VStack(alignment: .leading) { Text(code).font(.subheadline.weight(.medium)); if let n = names[code] { Text(n).font(.caption).foregroundStyle(DailyPalette.quiet) } }
                         }
                     }
                     NavigationLink("Редагувати уроки") { CollegeDayEditor(day: d) }
                 }
             }
-            if let s = c["source"] as? String { Section { Text(s).font(.caption).foregroundStyle(.secondary) } }
+            if let s = c["source"] as? String { Section { Text(s).font(.caption).foregroundStyle(DailyPalette.quiet) } }
         }
         .navigationTitle("Коледж")
     }
@@ -502,7 +502,7 @@ struct TransportView: View {
             Section {
                 DatePicker("День", selection: Binding(get: { DailyFormat.date(key) }, set: { key = DailyFormat.key($0) }), displayedComponents: .date)
             }
-            if legs.isEmpty { Section { Text("Цього дня поїздок до коледжу немає.").foregroundStyle(.secondary) } }
+            if legs.isEmpty { Section { Text("Цього дня поїздок до коледжу немає.").foregroundStyle(DailyPalette.quiet) } }
             ForEach(legs) { b in
                 Section(b.title) {
                     ForEach(Array(b.steps.enumerated()), id: \.offset) { _, s in LegRow(s: s) }
@@ -512,7 +512,7 @@ struct TransportView: View {
             Section {
                 let checked = model.engine.string("transport.checked")
                 Text("Розклад збережено в застосунку" + (checked.isEmpty ? "" : ", перевірено " + checked) + ". Daily не отримує дані про затримки й не працює з мережею.")
-                    .font(.footnote).foregroundStyle(.secondary)
+                    .font(.footnote).foregroundStyle(DailyPalette.quiet)
                 NavigationLink("Час удома після коледжу") { HomeByEditor() }
                 NavigationLink("Виправити час виходу") { LeaveFixEditor() }
                 Stepper("Бажаний запас до уроку: \(model.engine.int("transport.spareCollege")) хв", value: Binding(get: { model.engine.int("transport.spareCollege") }, set: { model.set("transport.spareCollege", $0) }), in: 1...30)
@@ -568,7 +568,7 @@ struct SessionsView: View {
                             DatePicker("Кінець", selection: timeBinding({ v[1] }, { model.set(kind + ".sessions." + k + ".1", $0) }), displayedComponents: .hourAndMinute)
                             if kind == "gym" {
                                 TextField("Назва", text: Binding(get: { v.count > 2 ? v[2] : "" }, set: { model.set(kind + ".sessions." + k + ".2", $0) }))
-                                Text("Тривалість " + DailyFormat.dur(DailyFormat.minutes(v[1]) - DailyFormat.minutes(v[0]))).font(.caption).foregroundStyle(.secondary)
+                                Text("Тривалість " + DailyFormat.dur(DailyFormat.minutes(v[1]) - DailyFormat.minutes(v[0]))).font(.caption).foregroundStyle(DailyPalette.quiet)
                             }
                         }
                     }

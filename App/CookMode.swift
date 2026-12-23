@@ -137,7 +137,7 @@ struct CookView: View {
             segments
             TabView(selection: $page) {
                 ForEach(Array(d.steps.enumerated()), id: \.offset) { i, text in
-                    CookPage(index: i, text: text, seconds: d.timer(i)).tag(i)
+                    CookPage(index: i, text: text, seconds: d.timer(i), next: i + 1 < d.steps.count ? d.steps[i + 1] : nil).tag(i)
                 }
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
@@ -166,7 +166,7 @@ struct CookView: View {
                 .accessibilityLabel("Згорнути готування")
             VStack(spacing: 1) {
                 Text(d.name).font(.headline).lineLimit(2).multilineTextAlignment(.center).minimumScaleFactor(0.8)
-                Text("Крок \(page + 1) з \(d.steps.count)").font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
+                Text("Крок \(page + 1) з \(d.steps.count)").font(.subheadline.monospacedDigit()).foregroundStyle(DailyPalette.quiet)
             }
             .frame(maxWidth: .infinity)
             .accessibilityElement(children: .combine)
@@ -235,6 +235,7 @@ private struct CookPage: View {
     let index: Int
     let text: String
     let seconds: Int
+    let next: String?
 
     var body: some View {
         ScrollView {
@@ -252,6 +253,15 @@ private struct CookPage: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(DailyPalette.surface, in: RoundedRectangle(cornerRadius: 30, style: .continuous))
             .padding(.horizontal, DailySpace.edge)
+            if let next {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Потім").font(.subheadline.weight(.bold)).foregroundStyle(DailyTone.food.color)
+                    Text(next).font(.body).foregroundStyle(DailyPalette.quiet).fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 24 + DailySpace.edge).padding(.top, 14)
+                .accessibilityElement(children: .combine)
+            }
         }
         .scrollBounceBehavior(.basedOnSize)
     }
@@ -317,7 +327,7 @@ struct CookResumeCard: View {
                                     Image(systemName: "timer"); Text(timerInterval: t.start...t.end, countsDown: true).frame(maxWidth: 70, alignment: .leading)
                                 }
                             }
-                            .font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
+                            .font(.subheadline.monospacedDigit()).foregroundStyle(DailyPalette.quiet)
                         }
                         Spacer(minLength: 8)
                         Text("Далі").font(.subheadline.weight(.bold)).foregroundStyle(DailyTone.food.on).padding(.horizontal, 14).padding(.vertical, 8).background(DailyTone.food.color, in: Capsule())

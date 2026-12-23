@@ -49,7 +49,7 @@ struct AskCard: View {
             Label(showDate ? "Уточнити · " + DailyFormat.dayMonth(DailyFormat.date(a.key)) : "Уточнити", systemImage: "questionmark.circle")
                 .font(.subheadline.weight(.semibold)).foregroundStyle(DailyPalette.accent)
             Text(a.s.isEmpty || a.title.contains(a.s) ? a.title : "\(a.title), \(a.s)–\(a.e)").font(.headline)
-            Text(a.text).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Text(a.text).font(.subheadline).foregroundStyle(DailyPalette.quiet).fixedSize(horizontal: false, vertical: true)
             if custom {
                 PairPickers(pair: pair) { pair = $0 }
                 Button { model.answer(a, "time", pair[0], pair[1]); custom = false } label: { Text("Зберегти для цього дня").frame(maxWidth: .infinity) }.buttonStyle(DailyPrimaryButtonStyle())
@@ -213,8 +213,8 @@ struct WorkSummaryCard: View {
                     ProgressRing(value: w.planMin > 0 ? Double(w.actMin) / Double(w.planMin) : 0, line: 6).frame(width: 44, height: 44)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(w.over ? "Підсумок практики" : "Практика · " + w.name).font(.subheadline.weight(.semibold)).multilineTextAlignment(.leading)
-                        Text("Відпрацьовано " + DailyFormat.dur(w.actMin) + " із " + DailyFormat.dur(w.planMin)).font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
-                        Text("Змін: \(w.done) із \(w.planned)" + (w.unmarked > 0 ? " · без відмітки \(w.unmarked)" : "")).font(.caption).foregroundStyle(.secondary)
+                        Text("Відпрацьовано " + DailyFormat.dur(w.actMin) + " із " + DailyFormat.dur(w.planMin)).font(.footnote.monospacedDigit()).foregroundStyle(DailyPalette.quiet)
+                        Text("Змін: \(w.done) із \(w.planned)" + (w.unmarked > 0 ? " · без відмітки \(w.unmarked)" : "")).font(.caption).foregroundStyle(DailyPalette.quiet)
                     }
                     Spacer()
                     Image(systemName: "chevron.right").foregroundStyle(.tertiary)
@@ -234,7 +234,7 @@ struct WorkView: View {
         let _ = model.tick
         List {
             if let w = model.engine.work(id) { WorkContent(w: w, open: { day = IdString(id: $0) }) }
-            else { Text("Періодів практики немає").foregroundStyle(.secondary) }
+            else { Text("Періодів практики немає").foregroundStyle(DailyPalette.quiet) }
         }
         .navigationTitle("Практика")
         .sheet(item: $day) { DayEditor(key: $0.id) }
@@ -276,11 +276,11 @@ private struct WorkRow: View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
                 Text(DailyFormat.title(DailyFormat.date(r.key))).font(.subheadline)
-                Text(note).font(.caption).foregroundStyle(.secondary)
+                Text(note).font(.caption).foregroundStyle(DailyPalette.quiet)
             }
             Spacer()
             if r.act > 0 { Text(DailyFormat.dur(r.act)).font(.subheadline.monospacedDigit()) }
-            Image(systemName: icon).foregroundStyle(r.st == "done" ? DailyPalette.accent : .secondary)
+            Image(systemName: icon).foregroundStyle(r.st == "done" ? DailyPalette.accent : DailyPalette.quiet)
         }
         .contentShape(Rectangle())
     }

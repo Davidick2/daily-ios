@@ -29,7 +29,7 @@ struct StatsScreen: View {
                             streak("Поточна серія", s.streak, "flame", .food)
                             streak("Найдовша серія", s.best, "trophy", .wake)
                         }
-                        Text("Серія — дні поспіль, коли виконано щонайменше \(s.threshold)%.").font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 4)
+                        Text("Серія — дні поспіль, коли виконано щонайменше \(s.threshold)%.").font(.footnote).foregroundStyle(DailyPalette.quiet).padding(.horizontal, 4)
                         if !s.top.isEmpty {
                             SectionTitle(text: "Найчастіше пропущено")
                             Card { VStack(spacing: 12) { ForEach(s.top, id: \.self) { ValueRow(title: $0.t, value: "\($0.n)×") } } }
@@ -42,7 +42,7 @@ struct StatsScreen: View {
                         EmptyNote(symbol: "chart.bar", text: range == .week ? "За цей тиждень ще немає відміток. Коли відмітиш першу справу, тут з’явиться підсумок." : "Ще немає відміток. Дні без жодної відмітки в підсумок не потрапляють.")
                     }
                     if let w = model.engine.work(), w.active || w.over { WorkSummaryCard(w: w) }
-                    Text("Вільний час, канікули, скасовані й непідтверджені заняття не знижують результат.").font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 4).padding(.top, 4)
+                    Text("Вільний час, канікули, скасовані й непідтверджені заняття не знижують результат.").font(.footnote).foregroundStyle(DailyPalette.quiet).padding(.horizontal, 4).padding(.top, 4)
                 }
                 .padding(.horizontal, DailySpace.edge).padding(.bottom, 32)
             }
@@ -69,7 +69,7 @@ struct StatsScreen: View {
                     }
                     Spacer(minLength: 0)
                 }
-                Text("Справ у плані: \(s.total). Враховано \(days(s.days)) з відмітками.").font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
+                Text("Справ у плані: \(s.total). Враховано \(days(s.days)) з відмітками.").font(.footnote.monospacedDigit()).foregroundStyle(DailyPalette.quiet)
             }
         }
         .accessibilityElement(children: .combine)
@@ -79,7 +79,7 @@ struct StatsScreen: View {
         HStack(spacing: 8) {
             Circle().fill(color).frame(width: 10, height: 10)
             Text("\(n)").font(.headline.monospacedDigit())
-            Text(title).font(.subheadline).foregroundStyle(.secondary)
+            Text(title).font(.subheadline).foregroundStyle(DailyPalette.quiet)
         }
     }
 
@@ -101,7 +101,7 @@ struct StatsScreen: View {
             VStack(alignment: .leading, spacing: 10) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Відмічено за день, %").font(.headline)
-                    Text("Яскраві стовпці: дні від \(s.threshold)%").font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
+                    Text("Яскраві стовпці: дні від \(s.threshold)%").font(.footnote.monospacedDigit()).foregroundStyle(DailyPalette.quiet)
                 }
                 Chart(s.series.suffix(30)) { x in
                     BarMark(x: .value("День", DailyFormat.date(x.key), unit: .day), y: .value("Відмічено, %", x.pct)).foregroundStyle(DailyPalette.accent.opacity(x.pct >= s.threshold ? 1 : 0.45)).cornerRadius(5)
@@ -118,7 +118,7 @@ struct StatsScreen: View {
         VStack(alignment: .leading, spacing: 8) {
             IconTile(symbol: symbol, tone: tone, size: 38)
             Text(days(n)).font(.title2.weight(.bold).monospacedDigit())
-            Text(title).font(.subheadline).foregroundStyle(.secondary)
+            Text(title).font(.subheadline).foregroundStyle(DailyPalette.quiet)
         }
         .padding(16).frame(maxWidth: .infinity, alignment: .leading)
         .background(DailyPalette.surface, in: RoundedRectangle(cornerRadius: DailySpace.radius, style: .continuous))
@@ -151,7 +151,7 @@ struct FactBar: View {
                     }
                 }
                 .frame(height: 8)
-                Text(note).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text(note).font(.footnote).foregroundStyle(DailyPalette.quiet).fixedSize(horizontal: false, vertical: true)
             }
         }
         .accessibilityElement(children: .combine)

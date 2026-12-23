@@ -57,7 +57,7 @@ struct DishLabel: View {
             DishPict(text: d.pict)
             VStack(alignment: .leading, spacing: 2) {
                 Text(d.name).font(.body.weight(.medium)).foregroundStyle(Color.primary).multilineTextAlignment(.leading)
-                if !d.facts.isEmpty { Text(d.facts).font(.footnote.monospacedDigit()).foregroundStyle(.secondary) }
+                if !d.facts.isEmpty { Text(d.facts).font(.footnote.monospacedDigit()).foregroundStyle(DailyPalette.quiet) }
             }
         }
         .padding(.vertical, 2)
@@ -112,7 +112,7 @@ private struct DishCard: View {
             Text(g.dish.pict ?? "🍽️").font(.system(size: 46)).frame(maxWidth: .infinity).frame(height: 88).background(DailyTone.food.soft).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
                 Text(g.dish.name).font(.subheadline.weight(.semibold)).foregroundStyle(Color.primary).multilineTextAlignment(.leading).lineLimit(3)
-                if !g.dish.facts.isEmpty { Text(g.dish.facts).font(.caption.monospacedDigit()).foregroundStyle(.secondary) }
+                if !g.dish.facts.isEmpty { Text(g.dish.facts).font(.caption.monospacedDigit()).foregroundStyle(DailyPalette.quiet) }
                 if !g.days.isEmpty { Text(DishGroup.dayText(g.days)).font(.caption.weight(.semibold)).foregroundStyle(DailyTone.food.color) }
             }
             .padding(12)
@@ -130,6 +130,7 @@ private struct DishCard: View {
 
 struct DishView: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var type
     @ObservedObject private var store = CookStore.shared
     @State private var ready: Set<Int> = []
     @State private var cooking: VDish?
@@ -138,10 +139,12 @@ struct DishView: View {
     var closable = false
 
     var body: some View {
+        // Кнопка стоїть під прокруткою, а не поверх неї: розміри рахуються за один прохід.
+        VStack(spacing: 0) {
         ScrollView {
             VStack(alignment: .leading, spacing: DailySpace.gap) {
                 hero
-                if let k = d.k, k.count >= 4 { MacroCard(k: k, note: "На порцію, за раціоном") }
+                if let k = d.k, k.count >= 4, k[0] > 0 { MacroCard(k: k, note: "На порцію, за раціоном") }
                 if !d.ingText.isEmpty { ingredients }
                 steps
                 notes
@@ -149,34 +152,31 @@ struct DishView: View {
             }
             .padding(.horizontal, DailySpace.edge).padding(.bottom, 24)
         }
+        if !d.steps.isEmpty { start }
+        }
         .background(DailyPalette.back)
         .navigationTitle(d.name).navigationBarTitleDisplayMode(.inline)
         .toolbar { if closable { ToolbarItem(placement: .cancellationAction) { Button("Закрити") { dismiss() } } } }
-        .safeAreaInset(edge: .bottom) {
-            if !d.steps.isEmpty {
-                Button { if let s = store.session, s.dish != d.id { replace = true } else { cooking = d } } label: {
-                    Label(store.active(d) ? "Продовжити з кроку \((store.session?.step ?? 0) + 1)" : "Почати готувати", systemImage: "play.fill").frame(maxWidth: .infinity)
-                }
-                .buttonStyle(DailyPrimaryButtonStyle(tone: .food))
-                .accessibilityIdentifier("dish.cook")
-                .padding(.horizontal, DailySpace.edge).padding(.vertical, 8)
-                .background(DailyPalette.back.opacity(0.94))
-            }
-        }
         .fullScreenCover(item: $cooking) { CookView(d: $0) }
         .confirmationDialog("Зараз готується «\(store.session?.name ?? "")». Почати цю страву?", isPresented: $replace, titleVisibility: .visible) {
             Button("Почати нову", role: .destructive) { store.finish(); cooking = d }
         } message: { Text("Крок і таймери попередньої страви буде скинуто.") }
     }
 
+    private var start: some View {
+        Button { if let s = store.session, s.dish != d.id { replace = true } else { cooking = d } } label: {
+            Label(store.active(d) ? "Продовжити з кроку \((store.session?.step ?? 0) + 1)" : "Почати готувати", systemImage: "play.fill").frame(maxWidth: .infinity)
+        }
+        .buttonStyle(DailyPrimaryButtonStyle(tone: .food))
+        .accessibilityIdentifier("dish.cook")
+        .padding(.horizontal, DailySpace.edge).padding(.vertical, 8)
+    }
+
     private var hero: some View {
         VStack(spacing: 10) {
             Text(d.pict ?? "🍽️").font(.system(size: 84)).accessibilityHidden(true)
             Text(d.name).font(.title2.weight(.bold)).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 6) { chips }
-                VStack(spacing: 6) { chips }
-            }
+            if type.isAccessibilitySize { VStack(spacing: 6) { chips } } else { HStack(spacing: 6) { chips }.lineLimit(1).minimumScaleFactor(0.7) }
         }
         .padding(.vertical, 20).padding(.horizontal, 16)
         .frame(maxWidth: .infinity)
@@ -198,7 +198,7 @@ struct DishView: View {
             HStack(alignment: .firstTextBaseline) {
                 SectionTitle(text: "Інгредієнти")
                 Spacer()
-                if !ready.isEmpty { Text("\(ready.count) з \(d.ingText.count)").font(.subheadline.monospacedDigit()).foregroundStyle(.secondary) }
+                if !ready.isEmpty { Text("\(ready.count) з \(d.ingText.count)").font(.subheadline.monospacedDigit()).foregroundStyle(DailyPalette.quiet) }
             }
             Card(padding: 6) {
                 VStack(spacing: 0) {
@@ -206,8 +206,8 @@ struct DishView: View {
                         let on = ready.contains(i)
                         Button { if on { ready.remove(i) } else { ready.insert(i) } } label: {
                             HStack(spacing: 12) {
-                                Image(systemName: on ? "checkmark.circle.fill" : "circle").font(.title3).foregroundStyle(on ? DailyTone.food.color : .secondary)
-                                Text(x).strikethrough(on, color: .secondary).foregroundStyle(on ? .secondary : .primary).multilineTextAlignment(.leading)
+                                Image(systemName: on ? "checkmark.circle.fill" : "circle").font(.title3).foregroundStyle(on ? DailyTone.food.color : DailyPalette.quiet)
+                                Text(x).strikethrough(on, color: .secondary).foregroundStyle(on ? DailyPalette.quiet : Color.primary).multilineTextAlignment(.leading)
                                 Spacer(minLength: 0)
                             }
                             .padding(.horizontal, 10).frame(minHeight: 44).contentShape(Rectangle())
@@ -223,7 +223,7 @@ struct DishView: View {
     @ViewBuilder private var steps: some View {
         SectionTitle(text: "Приготування")
         Card {
-            if d.steps.isEmpty { Text("Для цієї страви кроків ще немає. Імпортуй новіший файл Daily у «Дані та копії».").foregroundStyle(.secondary) }
+            if d.steps.isEmpty { Text("Для цієї страви кроків ще немає. Імпортуй новіший файл Daily у «Дані та копії».").foregroundStyle(DailyPalette.quiet) }
             VStack(alignment: .leading, spacing: 18) {
                 ForEach(Array(d.steps.enumerated()), id: \.offset) { i, s in
                     HStack(alignment: .top, spacing: 14) {
@@ -251,7 +251,7 @@ struct DishView: View {
                     ForEach(list, id: \.0) { x in
                         HStack(alignment: .top, spacing: 12) {
                             Image(systemName: x.1).font(.body.weight(.semibold)).foregroundStyle(DailyTone.food.color).frame(width: 28)
-                            VStack(alignment: .leading, spacing: 1) { Text(x.0).font(.subheadline.weight(.semibold)); Text(x.2 ?? "").font(.subheadline).foregroundStyle(.secondary) }
+                            VStack(alignment: .leading, spacing: 1) { Text(x.0).font(.subheadline.weight(.semibold)); Text(x.2 ?? "").font(.subheadline).foregroundStyle(DailyPalette.quiet) }
                             Spacer(minLength: 0)
                         }
                         .accessibilityElement(children: .combine)
@@ -263,7 +263,7 @@ struct DishView: View {
 
     @ViewBuilder private var source: some View {
         let x = [d.how, d.src].compactMap { $0 }.filter { !$0.isEmpty }
-        if !x.isEmpty { Text(x.joined(separator: "\n")).font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 4).padding(.top, 4) }
+        if !x.isEmpty { Text(x.joined(separator: "\n")).font(.footnote).foregroundStyle(DailyPalette.quiet).padding(.horizontal, 4).padding(.top, 4) }
     }
 }
 
@@ -273,6 +273,7 @@ enum CookLength {
 
 /// Калорії та Б/Ж/В: числа й смуга часток за вагою.
 struct MacroCard: View {
+    @Environment(\.dynamicTypeSize) private var type
     let k: [Double]
     var note = ""
     var body: some View {
@@ -282,17 +283,18 @@ struct MacroCard: View {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text("\(Int(k[0]))").font(.system(.largeTitle, design: .rounded).weight(.bold).monospacedDigit())
-                    Text("ккал").font(.headline).foregroundStyle(.secondary)
+                    Text("ккал").font(.headline).foregroundStyle(DailyPalette.quiet)
                     Spacer(minLength: 8)
-                    if !note.isEmpty { Text(note).font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.trailing) }
+                    if !note.isEmpty { Text(note).font(.caption).foregroundStyle(DailyPalette.quiet).multilineTextAlignment(.trailing) }
                 }
                 GeometryReader { g in
                     HStack(spacing: 3) { ForEach(parts, id: \.0) { p in Capsule().fill(p.2.color).frame(width: max(6, (g.size.width - 6) * p.1 / sum)) } }
                 }
                 .frame(height: 10).accessibilityHidden(true)
-                ViewThatFits(in: .horizontal) {
-                    HStack { ForEach(parts, id: \.0) { p in macro(p); if p.0 != "Вуглеводи" { Spacer() } } }
+                if type.isAccessibilitySize {
                     VStack(alignment: .leading, spacing: 6) { ForEach(parts, id: \.0) { macro($0) } }
+                } else {
+                    HStack(spacing: 8) { ForEach(parts, id: \.0) { p in macro(p); if p.0 != "Вуглеводи" { Spacer(minLength: 0) } } }
                 }
             }
         }
@@ -301,10 +303,10 @@ struct MacroCard: View {
     private func macro(_ p: (String, Double, DailyTone)) -> some View {
         HStack(spacing: 6) {
             Circle().fill(p.2.color).frame(width: 9, height: 9)
-            Text(p.0).foregroundStyle(.secondary)
+            Text(p.0).foregroundStyle(DailyPalette.quiet)
             Text(MacroCard.fmt(p.1) + " г").fontWeight(.semibold).monospacedDigit()
         }
-        .font(.footnote).lineLimit(1).fixedSize()
+        .font(.footnote).lineLimit(1).minimumScaleFactor(0.7)
     }
     static func fmt(_ x: Double) -> String { x == x.rounded() ? String(Int(x)) : String(format: "%.1f", locale: DailyFormat.uk, x) }
 }
@@ -328,13 +330,13 @@ struct MealsView: View {
             VStack(alignment: .leading, spacing: DailySpace.gap) {
                 ChoiceChips(items: week, pick: $dow, tone: .food)
                 Text(DailyFormat.title(date)).font(.title2.weight(.bold)).accessibilityAddTraits(.isHeader)
-                if let t = m?.total, t.count >= 4 { MacroCard(k: t, note: "За день, за раціоном") }
+                if let t = m?.total, t.count >= 4, t[0] > 0 { MacroCard(k: t, note: "За день, за раціоном") }
                 ForEach(m?.menu ?? []) { meal in
                     MealCard(meal: meal, actual: scheduled.first { $0.id == "meal-" + meal.id }, dishes: meal.dishes.compactMap { id in dishes.first { $0.id == id } })
                 }
-                if let n = m?.note, !n.isEmpty { Text(n).font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 4) }
+                if let n = m?.note, !n.isEmpty { Text(n).font(.footnote).foregroundStyle(DailyPalette.quiet).padding(.horizontal, 4) }
                 TileGrid {
-                    NavigationLink { DishListView() } label: { SectionTile(title: "Усі рецепти", symbol: "frying.pan", tone: .food, note: "\(dishes.count) страв із кроками") }.buttonStyle(.plain)
+                    NavigationLink { DishListView() } label: { SectionTile(title: "Усі рецепти", symbol: "frying.pan", tone: .food, note: "Страв: \(dishes.count)") }.buttonStyle(.plain)
                     NavigationLink { MealSafetyView() } label: { SectionTile(title: "Зберігання та безпека", symbol: "thermometer.snowflake", tone: .road) }.buttonStyle(.plain)
                 }
                 .padding(.top, 6)
@@ -357,7 +359,7 @@ private struct MealCard: View {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 8) {
                     Text(time).font(.headline.monospacedDigit()).foregroundStyle(DailyTone.food.color)
-                    if let k = meal.kcal, k > 0 { Text("\(Int(k)) ккал").font(.subheadline.monospacedDigit()).foregroundStyle(.secondary) }
+                    if let k = meal.kcal, k > 0 { Text("\(Int(k)) ккал").font(.subheadline.monospacedDigit()).foregroundStyle(DailyPalette.quiet) }
                     Spacer(minLength: 0)
                     if meal.go { Label("З собою", systemImage: "bag").font(.footnote.weight(.semibold)).foregroundStyle(DailyTone.road.color) }
                 }
@@ -368,8 +370,8 @@ private struct MealCard: View {
                     }
                     .buttonStyle(.plain)
                 }
-                if !meal.rows.isEmpty { Text(meal.rows.joined(separator: " · ")).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
-                if !meal.pdfT.isEmpty, time != meal.pdfT { Text("У раціоні \(meal.pdfT), час зсунуто за розкладом").font(.caption.monospacedDigit()).foregroundStyle(.secondary) }
+                if !meal.rows.isEmpty { Text(meal.rows.joined(separator: " · ")).font(.footnote).foregroundStyle(DailyPalette.quiet).fixedSize(horizontal: false, vertical: true) }
+                if !meal.pdfT.isEmpty, time != meal.pdfT { Text("У раціоні \(meal.pdfT), час зсунуто за розкладом").font(.caption.monospacedDigit()).foregroundStyle(DailyPalette.quiet) }
             }
         }
     }

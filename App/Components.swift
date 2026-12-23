@@ -18,6 +18,8 @@ enum DailyPalette {
     static let back = Color(.systemGroupedBackground)
     static let soft = accent.opacity(0.13)
     static let line = Color.primary.opacity(0.10)
+    /// Другорядний текст: темніший за системний, контраст від 4,5:1 на обох площинах.
+    static let quiet = Color.primary.opacity(0.64)
 }
 
 enum DailySpace {
@@ -86,7 +88,7 @@ struct ValueRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             if type.isAccessibilitySize {
-                Text(title).foregroundStyle(.secondary)
+                Text(title).foregroundStyle(DailyPalette.quiet)
                 Text(value).font(.body.weight(.semibold).monospacedDigit())
             } else {
                 HStack(alignment: .firstTextBaseline) {
@@ -95,7 +97,7 @@ struct ValueRow: View {
                     Text(value).font(.body.weight(.semibold).monospacedDigit()).multilineTextAlignment(.trailing)
                 }
             }
-            if !note.isEmpty { Text(note).font(.caption).foregroundStyle(.secondary) }
+            if !note.isEmpty { Text(note).font(.caption).foregroundStyle(DailyPalette.quiet) }
         }
         .accessibilityElement(children: .combine)
     }
@@ -105,7 +107,7 @@ struct StatusText: View {
     let st: String
     static let names: [String: String] = ["done": "Виконано", "skipped": "Пропущено", "overdue": "Не відмічено", "past": "Не відмічено", "moved": "Перенесено", "cancelled": "Скасовано", "now": "Зараз", "ask": "Уточнити"]
     var body: some View {
-        if let t = StatusText.names[st] { Text(t).font(.caption).foregroundStyle(.secondary) }
+        if let t = StatusText.names[st] { Text(t).font(.caption).foregroundStyle(DailyPalette.quiet) }
     }
 }
 
@@ -121,6 +123,7 @@ struct ProgressRing: View {
                 .stroke(color, style: StrokeStyle(lineWidth: line, lineCap: .round))
                 .rotationEffect(.degrees(-90))
         }
+        .padding(line / 2)
         .accessibilityHidden(true)
     }
 }
@@ -146,8 +149,8 @@ struct EmptyNote: View {
     let text: String
     var body: some View {
         VStack(spacing: 10) {
-            Image(systemName: symbol).font(.largeTitle).foregroundStyle(.secondary).accessibilityHidden(true)
-            Text(text).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
+            Image(systemName: symbol).font(.largeTitle).foregroundStyle(DailyPalette.quiet).accessibilityHidden(true)
+            Text(text).font(.subheadline).foregroundStyle(DailyPalette.quiet).multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity).padding(.vertical, 40).padding(.horizontal, 24)
     }
@@ -185,7 +188,7 @@ struct RowLabel: View {
             IconTile(symbol: symbol, tone: tone)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).foregroundStyle(Color.primary)
-                if !note.isEmpty { Text(note).font(.footnote.monospacedDigit()).foregroundStyle(.secondary) }
+                if !note.isEmpty { Text(note).font(.footnote.monospacedDigit()).foregroundStyle(DailyPalette.quiet) }
             }
         }
         .padding(.vertical, 2)
@@ -203,7 +206,7 @@ struct SectionTile: View {
             IconTile(symbol: symbol, tone: tone, size: 38)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.headline).foregroundStyle(Color.primary).multilineTextAlignment(.leading)
-                if !note.isEmpty { Text(note).font(.footnote.monospacedDigit()).foregroundStyle(.secondary).multilineTextAlignment(.leading).lineLimit(3) }
+                if !note.isEmpty { Text(note).font(.footnote.monospacedDigit()).foregroundStyle(DailyPalette.quiet).multilineTextAlignment(.leading).lineLimit(3) }
             }
             Spacer(minLength: 0)
         }

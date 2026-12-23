@@ -22,7 +22,7 @@ struct SettingsScreen: View {
                         NavigationLink { HomeByEditor() } label: { RowLabel(title: "Вдома після коледжу", symbol: "house", tone: .road) }
                     }
                 } else {
-                    Section { Text("Імпортуй свій розклад, щоб увімкнути календар, нагадування та віджети.").foregroundStyle(.secondary); ImportButton() }
+                    Section { Text("Імпортуй свій розклад, щоб увімкнути календар, нагадування та віджети.").foregroundStyle(DailyPalette.quiet); ImportButton() }
                 }
                 Section("Нагадування й вигляд") {
                     NavigationLink { NotificationSettings() } label: { RowLabel(title: "Сповіщення", symbol: "bell", note: model.engine.bool("notify.on") ? "" : "вимкнено", tone: .gym) }
@@ -63,8 +63,8 @@ struct ModeSummary: View {
                 }
             }
             let r = DailyModeText.range(m.from, m.to)
-            if !r.isEmpty { Text(r + (m.tpl.isEmpty ? "" : " · шаблон «" + m.tpl + "»")).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary) }
-            if !m.nextKey.isEmpty { Text(DailyModeText.next(m)).font(.subheadline.monospacedDigit()).padding(.top, 4); Text("Режим перемкнеться сам о 00:00.").font(.footnote).foregroundStyle(.secondary) }
+            if !r.isEmpty { Text(r + (m.tpl.isEmpty ? "" : " · шаблон «" + m.tpl + "»")).font(.subheadline.monospacedDigit()).foregroundStyle(DailyPalette.quiet) }
+            if !m.nextKey.isEmpty { Text(DailyModeText.next(m)).font(.subheadline.monospacedDigit()).padding(.top, 4); Text("Режим перемкнеться сам о 00:00.").font(.footnote).foregroundStyle(DailyPalette.quiet) }
         }
         .padding(.vertical, 6)
         .accessibilityElement(children: .combine)
@@ -203,7 +203,7 @@ struct NotificationSettings: View {
                 }
             }
             Section {
-                Text("Daily не ставить будильників і не змінює твої. Нагадування про підйом — лише сповіщення: для підйому тримай будильник у Годиннику.").font(.footnote).foregroundStyle(.secondary)
+                Text("Daily не ставить будильників і не змінює твої. Нагадування про підйом — лише сповіщення: для підйому тримай будильник у Годиннику.").font(.footnote).foregroundStyle(DailyPalette.quiet)
             }
         }
         .navigationTitle("Сповіщення").navigationBarTitleDisplayMode(.inline)
@@ -265,7 +265,7 @@ struct SnapshotsView: View {
     var body: some View {
         let list = DataStore.shared.snapshotList()
         List {
-            if list.isEmpty { Text("Копій ще немає").foregroundStyle(.secondary) }
+            if list.isEmpty { Text("Копій ще немає").foregroundStyle(DailyPalette.quiet) }
             ForEach(list, id: \.self) { u in
                 Button(SnapshotsView.name(u)) { pick = u }
             }
