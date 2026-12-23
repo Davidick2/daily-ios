@@ -81,7 +81,7 @@ struct DailyWidgetView: View {
                 .widgetURL(URL(string: "daily://today"))
             }
         }
-        .containerBackground(for: .widget) { Color(.systemBackground) }
+        .containerBackground(for: .widget) { WidgetBackdrop(v: entry.v) }
     }
 }
 
@@ -132,6 +132,8 @@ struct DailyLockWidget: Widget {
 
 // MARK: - Live Activity і Dynamic Island
 
+private func activityTone(_ ctx: ActivityViewContext<DailyActivityAttributes>) -> DailyTone { DailyTone.of(ctx.state.cat ?? ctx.attributes.kind) }
+
 private struct ActivityTimer: View {
     let s: DailyActivityAttributes.ContentState
     var body: some View {
@@ -141,12 +143,14 @@ private struct ActivityTimer: View {
 
 private struct ActivityButton: View {
     let s: DailyActivityAttributes.ContentState
+    let tone: DailyTone
     var body: some View {
         if !s.action.isEmpty {
             Button(intent: BlockActionIntent(action: s.action, arg: s.arg, expectedDay: s.day)) {
-                Text(s.actionTitle).font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8).frame(maxWidth: .infinity, minHeight: 30)
+                Text(s.actionTitle).font(.subheadline.weight(.bold)).foregroundStyle(tone.on).lineLimit(1).minimumScaleFactor(0.8)
+                    .frame(maxWidth: .infinity, minHeight: 38).background(tone.color, in: Capsule()).contentShape(Capsule())
             }
-            .buttonStyle(.bordered).tint(.primary)
+            .buttonStyle(.plain)
         }
     }
 }
@@ -154,43 +158,46 @@ private struct ActivityButton: View {
 struct DailyLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: DailyActivityAttributes.self) { ctx in
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Image(systemName: ctx.state.icon).font(.headline).accessibilityHidden(true)
+            let tone = activityTone(ctx)
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .center, spacing: 10) {
+                    Image(systemName: ctx.state.icon).font(.headline).foregroundStyle(tone.on).frame(width: 38, height: 38)
+                        .background(tone.color, in: RoundedRectangle(cornerRadius: 12, style: .continuous)).accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(ctx.state.title).font(.headline).lineLimit(1)
                         if !ctx.state.sub.isEmpty { Text(ctx.state.sub).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
                     }
                     Spacer(minLength: 8)
                     VStack(alignment: .trailing, spacing: 0) {
-                        ActivityTimer(s: ctx.state).font(.system(.title2, design: .rounded).weight(.semibold)).frame(maxWidth: 110, alignment: .trailing)
+                        ActivityTimer(s: ctx.state).font(.system(.title2, design: .rounded).weight(.bold)).foregroundStyle(tone.color).frame(maxWidth: 110, alignment: .trailing)
                         Text(ctx.state.caption).font(.caption2).foregroundStyle(.secondary)
                     }
                 }
-                ProgressView(timerInterval: ctx.state.start...max(ctx.state.start.addingTimeInterval(1), ctx.state.end), countsDown: false) { EmptyView() } currentValueLabel: { EmptyView() }.tint(.primary)
+                ProgressView(timerInterval: ctx.state.start...max(ctx.state.start.addingTimeInterval(1), ctx.state.end), countsDown: false) { EmptyView() } currentValueLabel: { EmptyView() }.tint(tone.color)
                 if !ctx.state.next.isEmpty { Text("Далі " + ctx.state.next).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
-                ActivityButton(s: ctx.state)
+                ActivityButton(s: ctx.state, tone: tone)
             }
+            .fontDesign(.rounded)
             .padding(16)
             .activityBackgroundTint(Color(.systemBackground))
             .widgetURL(URL(string: "daily://block/" + ctx.state.blockId))
         } dynamicIsland: { ctx in
             DynamicIsland {
-                DynamicIslandExpandedRegion(.leading) { Image(systemName: ctx.state.icon).font(.title2) }
+                DynamicIslandExpandedRegion(.leading) { Image(systemName: ctx.state.icon).font(.title2).foregroundStyle(activityTone(ctx).color) }
                 DynamicIslandExpandedRegion(.trailing) { ActivityTimer(s: ctx.state).font(.title3.weight(.semibold)).frame(width: 90) }
                 DynamicIslandExpandedRegion(.center) { Text(ctx.state.title).font(.headline).lineLimit(1) }
                 DynamicIslandExpandedRegion(.bottom) {
                     VStack(alignment: .leading, spacing: 6) {
                         if !ctx.state.next.isEmpty { Text("Далі " + ctx.state.next).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
-                        ActivityButton(s: ctx.state)
+                        ActivityButton(s: ctx.state, tone: activityTone(ctx))
                     }
                 }
             } compactLeading: {
-                Image(systemName: ctx.state.icon)
+                Image(systemName: ctx.state.icon).foregroundStyle(activityTone(ctx).color)
             } compactTrailing: {
                 ActivityTimer(s: ctx.state).frame(width: 52)
             } minimal: {
-                Image(systemName: ctx.state.icon)
+                Image(systemName: ctx.state.icon).foregroundStyle(activityTone(ctx).color)
             }
             .widgetURL(URL(string: "daily://block/" + ctx.state.blockId))
         }
