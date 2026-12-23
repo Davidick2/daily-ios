@@ -44,6 +44,18 @@ final class DailyUITests: XCTestCase {
         bar.buttons["Вперед"].tap(); bar.buttons["Назад"].tap(); bar.buttons["Сьогодні"].tap()
         tab("Статистика"); for m in ["30 днів", "Увесь час", "Тиждень"] { app.segmentedControls.buttons[m].tap() }
     }
+    /// Відмітки в стрічці дня потрапляють у статистику.
+    func testMarksReachStatistics() {
+        launch()
+        let past = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Раніше сьогодні")).firstMatch; reveal(past); past.tap()
+        for _ in 0..<3 { let tick = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Виконано: ")).firstMatch; reveal(tick); tick.tap() }
+        shot("today-timeline"); app.swipeUp(velocity: .slow); shot("today-timeline-2")
+        let meal = app.buttons["row.meal-m2"]; if meal.exists && meal.isHittable { meal.tap(); let done = app.buttons["Готово"].firstMatch; XCTAssertTrue(done.waitForExistence(timeout: 20)); shot("block-meal"); done.tap() }
+        app.terminate(); _ = app.wait(for: .notRunning, timeout: 30)
+        launch(reset: false); tab("Статистика")
+        XCTAssertTrue(text("Регулярність").waitForExistence(timeout: 20)); shot("stats-filled")
+        tab("Календар"); app.segmentedControls.buttons["День"].tap(); shot("calendar-day-marks")
+    }
     func testRoutineSections() {
         launch()
         tab("Розпорядок"); walk(["Ранок", "Вечір", "Волосся", "Засоби й фото", "Меню тижня", "Рецепти", "Покупки", "Закупи й заготовки", "Тренування", "Іспанська", "Практика", "Коледж", "Збори в коледж", "Транспорт"], root: "Розпорядок")
