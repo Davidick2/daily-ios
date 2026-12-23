@@ -145,6 +145,32 @@ final class DailyTests: XCTestCase {
         XCTAssertTrue(n.allSatisfy { DailyFormat.fromMs($0.at) > DailyClock.now })
     }
 
+    func testEveryMenuDishHasARecipe() throws {
+        let all = e.dishes()
+        XCTAssertFalse(all.isEmpty)
+        for w in 0...6 { for m in try XCTUnwrap(e.meals(dow: w)).menu { for id in m.dishes { XCTAssertGreaterThan(all.first { $0.id == id }?.steps.count ?? 0, 1, id) } } }
+        XCTAssertEqual(all.first { $0.id == "demo-chicken" }?.timer(1), 900)
+        let meals = try XCTUnwrap(e.day(today)).blocks.filter { $0.cat == "meal" }
+        XCTAssertTrue(meals.contains { !($0.dishes ?? []).isEmpty })
+        XCTAssertEqual(e.week(of: today).map(\.key).first, "2027-06-14"); XCTAssertEqual(e.week(of: today).count, 7)
+        XCTAssertEqual(e.week(of: "2027-07-01").map(\.key), ["2027-06-28", "2027-06-29", "2027-06-30", "2027-07-01", "2027-07-02", "2027-07-03", "2027-07-04"])
+        XCTAssertEqual(DishGroup.build(all + all).count, all.count, "Однакові страви не дублюються")
+    }
+
+    @MainActor func testCookSessionKeepsStepAndTimers() throws {
+        let store = CookStore.shared, d = try XCTUnwrap(e.dishes().first { $0.id == "demo-chicken" })
+        store.finish(); store.begin(d)
+        XCTAssertEqual(store.session?.step, 0)
+        store.go(1); store.start(1, seconds: 900, text: "рис"); store.go(2); store.start(2, seconds: 480, text: "курка")
+        XCTAssertEqual(store.session?.timers.count, 2)
+        let end = try XCTUnwrap(store.running(1)?.end); store.addMinute(1, text: "рис")
+        XCTAssertEqual(try XCTUnwrap(store.running(1)?.end).timeIntervalSince(end), 60, accuracy: 0.01)
+        store.go(99); XCTAssertEqual(store.session?.step, 2, "Неіснуючий крок не відкривається")
+        store.begin(d); XCTAssertEqual(store.session?.step, 2, "Той самий рецепт продовжується")
+        store.stop(1); XCTAssertNil(store.running(1)); XCTAssertNotNil(store.running(2))
+        store.finish(); XCTAssertNil(store.session)
+    }
+
     func testSpeed() {
         measure(metrics: [XCTClockMetric(), XCTCPUMetric()]) {
             let e = Engine.shared
