@@ -21,13 +21,13 @@ var N = (function () {
   var nowFor = function (key, t) { var k = todayKey(t); return key === k ? E.minOf(new Date(t)) : key < k ? 1440 : -1; };
 
   function step(s, key) { return { k: s.k, s: s.s, e: s.e, sMs: ms(key, s.s), eMs: ms(key, s.e), t: s.t, sub: s.sub || '', items: s.items || [], ok: s.ok || '' }; }
-  function blk(b, key) {
+  function blk(b, key, all) {
     var c = CAT(b.cat);
     return {
       id: b.id, cat: b.cat, icon: c[1], label: c[0], title: b.title, sub: b.sub || '', s: b.s, e: b.e, sMs: ms(key, b.s), eMs: ms(key, Math.max(b.s, b.e)),
       st: b.st || 'planned', type: b.type, items: b.items || [], gap: !!b.gap, over: !!b.over, group: b.group || '', lesson: b.lesson != null ? b.lesson : -1,
       brk: !!b.brk, way: b.way || '', steps: (b.steps || []).map(function (s) { return step(s, key); }), counted: countable(b), meal: b.meal ? b.meal.id : '',
-      planEnd: b.planEnd != null ? b.planEnd : -1, moved: !!b.moved, big: !!b.big, ask: !!b.ask, pend: !!b.pend, soft: !!b.soft, card: b.card || '', hint: b.hint || '', pause: b.pause || '', own: !!b.own
+      planEnd: b.planEnd != null ? b.planEnd : -1, moved: !!b.moved, big: !!b.big, ask: !!b.ask, pend: !!b.pend, soft: !!b.soft, card: b.card || '', hint: b.hint || '', pause: b.pause || '', own: !!b.own, dishes: dishesFor(b, all || [b])
     };
   }
   function prog(D) {
@@ -70,7 +70,7 @@ var N = (function () {
       next: v.next ? { t: v.next.t, at: v.next.at || '' } : null, nextMs: nextMs,
       curStartMs: ms(key, v.cur.s), curEndMs: ms(key, Math.max(v.cur.s, Math.min(v.cur.e, 1440))), timerMs: v.timer != null ? ms(key, v.timer) : 0,
       untilMs: ms(key, v.until), step: v.step != null ? v.step : -1, steps: v.cur.steps ? v.cur.steps.length : 0,
-      up: upcoming(D, now, v.cur, 6).map(function (b) { return blk(b, key); }), progress: prog(D), warn: D.warn || [], cd: v.cd || '', cdMs: v.cdAt != null ? ms(key, v.cdAt) : 0,
+      up: upcoming(D, now, v.cur, 6).map(function (b) { return blk(b, key, D.blocks); }), progress: prog(D), warn: D.warn || [], cd: v.cd || '', cdMs: v.cdAt != null ? ms(key, v.cdAt) : 0,
       leaveT: v.leave ? v.leave.t : '', leaveMs: v.leave ? ms(key, v.leave.min) : 0, leaveSoon: !!(v.leave && v.leave.soon), free: !!v.cur.gap && v.cat === 'free', ask: !!v.cur.ask, counted: countable(v.cur), edgeMs: edgeMs(v, key, now)
     };
   }
@@ -106,7 +106,7 @@ var N = (function () {
   function day(key, t) {
     var D = E.buildDay(db, key, nowFor(key, t));
     var chk = (db.state.days[key] || {}).chk || {};
-    return J({ key: key, info: info(key), blocks: D.blocks.map(function (b) { var o = blk(b, key); o.chk = chk[b.id] || []; return o; }), warn: D.warn, progress: prog(D),
+    return J({ key: key, info: info(key), blocks: D.blocks.map(function (b) { var o = blk(b, key, D.blocks); o.chk = chk[b.id] || []; return o; }), warn: D.warn, progress: prog(D),
       wakeMs: ms(key, D.wakeAt), bedMs: ms(key, D.bed), homeMs: D.home != null ? ms(key, D.home) : 0, out: plan(D.out, key), ret: plan(D.ret, key), asks: (D.asks || []).map(function (a) { return askOut(a, key); }), edit: edit(key, D) });
   }
   function askOut(a, key) { return { key: key, id: a.id, kind: a.kind, title: a.title, text: a.text, s: a.s || '', e: a.e || '' }; }
@@ -400,7 +400,31 @@ var N = (function () {
     var menu = (M.menu[dow] || []).map(function (q) { var i = E.mealInfo(db, key, q); return { id: q.id, t: q.t, role: q.role, title: i.title, kcal: i.kcal, bzv: i.bzv, rows: i.ing.filter(function (x) { return x[1] != null; }).map(E.ingText), dishes: (q.d || []), go: !!q.go, pdfT: q.pdfT || '' }; });
     return J({ menu: menu, total: (M.totals || {})[dow] || null, note: (M.dayNotes || {})[dow] || '' });
   }
-  function dishes() { var M = db.cfg.meals; return J(Object.keys(M.dishes).map(function (id) { var d = M.dishes[id]; return Object.assign({ id: id }, d, { ingText: (d.ing || []).map(E.ingText) }); })); }
+  // Значок страви за словом у назві: замість фото, яких у раціоні немає.
+  var PICT = [[/вафл/, '🧇'], [/панкейк|млинц/, '🥞'], [/коктейл|смузі/, '🥤'], [/пудинг|чизкейк/, '🍮'], [/брауні|мафін|кульк|батончик/, '🍫'], [/коржик|бургер|пиріж/, '🍔'], [/піц/, '🍕'], [/сендвіч|тост/, '🥪'],
+    [/буріто|кебаб|wrap/, '🌯'], [/тако|fajita|фахіт/, '🌮'], [/паст|макарон|болоньєз|alfredo/, '🍝'], [/креветк/, '🍤'], [/лосос|риб/, '🍣'], [/суп/, '🍲'], [/стейк/, '🥩'], [/курк|chicken|індичк/, '🍗'], [/яєчн|омлет|яйц/, '🍳'],
+    [/рис/, '🍚'], [/гречк|вівсян|каш|oats/, '🥣'], [/йогурт|гранол/, '🥣'], [/банан/, '🍌'], [/виноград/, '🍇'], [/лохин|ягод/, '🫐'], [/груш/, '🍐'], [/яблук/, '🍎'], [/ківі/, '🥝'], [/фрукт/, '🍓'], [/салат/, '🥗'], [/картопл/, '🥔']];
+  function pict(name) { var n = String(name || '').toLowerCase(), hit = PICT.filter(function (p) { return p[0].test(n); })[0]; return hit ? hit[1] : '🍽️'; }
+  // Перша тривалість у кроці, у секундах: «6–8 хв» дає 6 хв, далі страву перевіряють. «За 5 хв до кінця» — не таймер.
+  function timerOf(text) {
+    var re = /(\d+)(?:–(\d+))? (хв|с)(?![а-яіїєґ])/gi, x;
+    while ((x = re.exec(text))) { if (/за $/i.test(text.slice(0, x.index)) && /^ до кінця/.test(text.slice(re.lastIndex))) continue; var sec = +x[1] * (x[3].toLowerCase() === 'хв' ? 60 : 1); return sec >= 20 ? sec : 0; }
+    return 0;
+  }
+  function dishes() {
+    var M = db.cfg.meals, at = {};
+    [1, 2, 3, 4, 5, 6, 0].forEach(function (w) { (M.menu[w] || []).forEach(function (q) { (q.d || []).forEach(function (id) { var a = at[id] = at[id] || { days: [], role: q.role || '' }; if (a.days.indexOf(w) < 0) a.days.push(w); }); }); });
+    return J(Object.keys(M.dishes).map(function (id) {
+      var d = M.dishes[id], u = at[id] || { days: [], role: '' }, steps = d.steps || [];
+      return Object.assign({ id: id }, d, { steps: steps, ingText: (d.ing || []).map(E.ingText), timers: steps.map(timerOf), days: u.days, role: u.role, pict: pict(d.name) });
+    }));
+  }
+  // Страви справи: сама їжа або найближча їжа після «Приготувати обід».
+  function dishesFor(b, blocks) {
+    if (b.meal) return b.meal.d || [];
+    if (b.cat !== 'cook') return [];
+    var m = blocks.filter(function (x) { return x.meal && x.s >= b.s && x.s - b.s <= 90; })[0]; return m ? m.meal.d || [] : [];
+  }
   function mealInfo() { var M = db.cfg.meals; return J({ safety: M.safety || [], weigh: M.weigh || '', source: M.source || '' }); }
   function shop(t) { var L = E.shopList(db, todayKey(t)); return J({ items: L.map(function (x) { return { id: x.id, text: x.text, name: x.name, have: x.have, bought: x.bought, extra: String(x.extra || ''), es: (db.cfg.meals.es || {})[x.name] || '' }; }), unknown: L.unknown }); }
   function shopMark(id, field) { var s = db.state.shop; s[field] = s[field] || {}; if (s[field][id]) delete s[field][id]; else s[field][id] = true; return J({ ok: true }); }
