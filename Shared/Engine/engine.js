@@ -685,7 +685,7 @@ function DailyEngine() {
     const v = { key, now, id: b.id, cat: b.cat, icon: CAT[b.cat][1], day: DAYS[D.info.dow], date: +key.slice(8) + ' ' + MON[+key.slice(5, 7) - 1], label: CAT[b.cat][0], time: hm(b.s) + '–' + hm(b.e), title: b.title, sub: b.sub || '', items: (b.items || []).slice(0, 4), big: false, actions: [], note: '', timer: null, until: null, mode: D.info.label };
     let edge = Math.min(b.e > now ? b.e : 1440, R.next ? R.next.s : 1440);
     if (b.ask && !b.pend && b.id !== 'work') {
-      v.label = 'Уточнити'; v.big = b.id === 'spanish'; v.time = hm(b.s) + ' – ' + hm(b.e); v.items = [];
+      v.label = 'Уточнити'; v.big = b.id === 'spanish'; v.time = hm(b.s) + '–' + hm(b.e); v.items = [];
       v.actions = [{ id: 'confirm', arg: b.id, t: 'Підтвердити', main: true, icon: 'checkmark' }, { id: 'decline', arg: b.id, t: 'Пропустити', icon: 'forward.end' }];
     } else if (b.steps) {
       const i = stepAt(b.steps, now, (d.legs || {})[b.way]), s = b.steps[i], p = b.plan;
@@ -704,10 +704,10 @@ function DailyEngine() {
       const home = { id: 'done', arg: 'work-ret', t: 'Вдома', main: !b.unmarked, icon: 'house' }; v.timer = b.e; v.cd = 'вдома через'; v.cdAt = b.e;
       v.actions = b.unmarked ? [{ id: 'finish', arg: 'work', t: 'Закінчив практику', main: true, icon: 'checkmark' }, home] : [home];
     } else if (b.id === 'gym') {
-      v.big = true; v.time = hm(b.s) + ' – ' + hm(b.planEnd); v.sub = b.place; v.items = [];
+      v.big = true; v.time = hm(b.s) + '–' + hm(b.planEnd); v.sub = b.place; v.items = [];
       if (now >= b.planEnd) v.note = 'план минув';
       v.actions = [{ id: 'finish', arg: 'gym', t: 'Закінчив тренування', main: true, icon: 'checkmark' }]; edge = now < b.planEnd ? b.planEnd : now + 15;
-    } else if (b.id === 'spanish') { v.big = true; v.time = hm(b.s) + ' – ' + hm(b.e); v.sub = ''; v.items = []; v.actions = [{ id: 'finish', arg: 'spanish', t: 'Завершити', icon: 'checkmark' }]; }
+    } else if (b.id === 'spanish') { v.big = true; v.time = hm(b.s) + '–' + hm(b.e); v.sub = ''; v.items = []; v.actions = [{ id: 'finish', arg: 'spanish', t: 'Завершити', icon: 'checkmark' }]; }
     else if (b.cat === 'college') { v.timer = b.timer || null; if (b.lesson != null) v.items = []; if (b.id !== 'before') v.actions = [{ id: 'finish', arg: 'college', t: 'Вийшов раніше', icon: 'arrow.right' }]; }
     else if (b.cat === 'sleep' && b.id !== 'presleep') { v.actions = []; if (b.id === 'night' || b.id === 'sleep') v.time = ''; }
     else if (b.type === 'manual') {
