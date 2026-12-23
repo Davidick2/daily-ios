@@ -86,7 +86,7 @@ jobs:
           node tools/visual-fixture.mjs "$PWD/vacation.json" vacation
           node tools/visual-fixture.mjs "$PWD/period.json" period
           xcodebuild -project Daily.xcodeproj -scheme Daily -configuration Debug -sdk iphonesimulator \
-            -destination "generic/platform=iOS Simulator" -derivedDataPath sim-build ARCHS=x86_64 ONLY_ACTIVE_ARCH=NO \
+            -destination "generic/platform=iOS Simulator" -derivedDataPath sim-build ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO \
             CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual build-for-testing > sim-build.log 2>&1 || { grep -E "error:|FAILED" sim-build.log | sort -u; exit 1; }
           tar -cf sim.tar sim-build/Build/Products vacation.json period.json
       - uses: actions/upload-artifact@v4
@@ -122,8 +122,13 @@ jobs:
             name="$GROUP-$1"; fix=$2; clock=$3; shift 3
             lim 60 xcrun simctl terminate "$DEVICE" ua.daily.app 2>/dev/null || true
             SIMCTL_CHILD_DAILY_FIXTURE="$PWD/$fix.json" SIMCTL_CHILD_DAILY_CLOCK="$clock" lim 120 xcrun simctl launch "$DEVICE" ua.daily.app --daily-visual-test --daily-reset "$@" > /dev/null || { echo "NOLAUNCH $name"; return 0; }
-            sleep 14
+            sleep 14; case "$name" in *sheet*|*widget*) sleep 10;; esac
             lim 60 xcrun simctl io "$DEVICE" screenshot "screenshots/$name.png" > /dev/null 2>&1 || { echo "NOSHOT $name"; return 0; }
+            for again in 1 2 3; do # порожній екран запуску: зачекати ще
+              sips -Z 1100 -s format jpeg -s formatOptions 60 "screenshots/$name.png" --out /tmp/s.jpg > /dev/null
+              if [ $(stat -f %z /tmp/s.jpg) -gt 20000 ]; then break; fi
+              sleep 12; lim 60 xcrun simctl io "$DEVICE" screenshot "screenshots/$name.png" > /dev/null 2>&1 || true
+            done
             sips -Z 1100 -s format jpeg -s formatOptions 60 "screenshots/$name.png" --out /tmp/s.jpg > /dev/null
             echo "SHOT $name"; base64 -i /tmp/s.jpg | fold -w 8000 | sed 's/^/B64 /'; echo; echo "ENDSHOT"
           }
@@ -150,7 +155,10 @@ jobs:
 
   tests:
     needs: sim-build
-    runs-on: macos-26-intel
+    strategy:
+      fail-fast: false
+      matrix: { os: [macos-26-intel, macos-26] }
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     steps:
       - uses: actions/download-artifact@v4
@@ -172,10 +180,11 @@ jobs:
             -destination "platform=iOS Simulator,id=$DEVICE" -resultBundlePath tests.xcresult \
             -parallel-testing-enabled NO > tests.log 2>&1 || FAILED=1
           grep -E "Test Case .*(passed|failed)|error:|DAILY-|measured \[" tests.log | cut -c1-600 || true
+          awk '/ t = /{ match($0,/t = +[0-9.]+/); x=substr($0,RSTART+4,RLENGTH-4)+0; if (x-p>25) print "SLOW " x-p " s before: " substr($0,1,200) " | prev: " substr(q,1,200); p=x; q=$0 }' tests.log | head -40
           if [ -n "$FAILED" ]; then tail -30 tests.log | cut -c1-600; exit 1; fi
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: test-results, path: tests.log, if-no-files-found: ignore, retention-days: 7 }
+        with: { name: "test-results-${{ matrix.os }}", path: tests.log, if-no-files-found: ignore, retention-days: 7 }
 
   energy:
     needs: build
