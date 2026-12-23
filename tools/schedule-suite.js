@@ -176,4 +176,12 @@ function runDailySuite(N, text, expect) {
   const sg = () => parse(N.sig(S('2027-06-14', '05:00'))).sig, s0 = sg(); N.shopMark('x', 'have'); N.setPath('care.hair', '["Інше"]'); expect(sg() !== s0, 'today checklist changes the widget'); const s1 = sg(); N.shopMark('y', 'have'); N.setDay('2027-06-26', 'wake', '"10:00"'); expect(sg() === s1, 'shopping and far dates do not reload the widget');
   // Рік уперед: кожен день будується, підйом і сон додатні, також у дні зміни часу.
   let ok = true; for (let k = '2026-12-22', i = 0; i < 400; i++, k = next(k, 1)) { const x = parse(N.day(k, date('2026-12-22', '05:00'))), z = parse(N.sleep(k)); if (!x.blocks.length || x.blocks.some(b => !(b.eMs >= b.sMs)) || !(z.sleepMin > 120 && z.sleepMin < 1000)) ok = false; } expect(ok, 'a year of days');
+  // Страви: кожна страва меню має кроки, таймер береться з тексту кроку, справи знають свій рецепт.
+  N.init(text, null); const dishes = parse(N.dishes()), byId = Object.fromEntries(dishes.map(x => [x.id, x]));
+  const menuIds = [0, 1, 2, 3, 4, 5, 6].flatMap(w => parse(N.meals(w)).menu.flatMap(m => m.dishes));
+  expect(menuIds.length > 0 && menuIds.every(id => byId[id] && byId[id].steps.length >= 2), 'every menu dish has steps');
+  expect(dishes.every(x => x.timers.length === x.steps.length && x.timers.every(n => Number.isInteger(n) && n >= 0) && x.pict), 'dish timers and pictures');
+  const rice = dishes.find(x => x.id === 'demo-chicken'); if (rice) expect(rice.timers.join() === '0,900,480,240,0' && rice.days.join() === '1,2,3,4,5,6,0' && rice.role === 'lunch', 'timer comes from the step text');
+  const meal = day('2026-12-14').blocks.filter(b => b.cat === 'meal' && b.dishes.length); expect(meal.length >= 2 && meal.every(b => b.dishes.every(id => byId[id])), 'meals link to their recipes');
+  expect(day('2026-12-14').blocks.filter(b => b.cat !== 'meal' && b.cat !== 'cook').every(b => !b.dishes.length), 'other items have no recipe');
 }
