@@ -114,8 +114,7 @@ struct DayScale: View {
     }
     private func pastText(_ items: [ScaleItem]) -> String {
         let all = items.flatMap(\.blocks).filter(\.counted), done = all.filter(\.isDone).count
-        let open = all.filter { !$0.isClosed }.count
-        return "виконано \(done)" + (open > 0 ? " · без відмітки \(open)" : "")
+        return "виконано \(done) з \(all.count)"
     }
 }
 

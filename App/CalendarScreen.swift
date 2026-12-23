@@ -143,7 +143,7 @@ struct MonthGrid: View {
         let periods = DayPeriod.allCases.filter { p in days.contains { DayPeriod.of($0, ranges) == p } }
         Card(padding: 12) {
             VStack(alignment: .leading, spacing: 12) {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 0), count: 7), spacing: 6) {
+                EvenGrid(columns: 7, gap: 0, line: 6) {
                     ForEach(["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Нд"], id: \.self) { Text($0).font(.caption.weight(.semibold)).foregroundStyle(DailyPalette.quiet) }
                     ForEach(0..<lead, id: \.self) { Color.clear.frame(height: 52).id("lead\($0)") }
                     ForEach(Array(days.enumerated()), id: \.element.id) { i, d in

@@ -119,9 +119,11 @@ struct ProgressRing: View {
     var body: some View {
         ZStack {
             Circle().stroke(DailyPalette.line, lineWidth: line)
-            Circle().trim(from: 0, to: max(0.001, min(1, value)))
-                .stroke(color, style: StrokeStyle(lineWidth: line, lineCap: .round))
-                .rotationEffect(.degrees(-90))
+            if value > 0 {
+                Circle().trim(from: 0, to: max(0.001, min(1, value)))
+                    .stroke(color, style: StrokeStyle(lineWidth: line, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+            }
         }
         .padding(line / 2)
         .accessibilityHidden(true)
@@ -218,12 +220,54 @@ struct SectionTile: View {
     }
 }
 
+/// Сітка з рівними колонками; висота рядка — за найвищою клітинкою.
+/// Замінює LazyVGrid: плиток небагато, тож розміри всіх клітинок рахуються одразу, за один прохід.
+struct EvenGrid: Layout {
+    var columns = 2
+    var gap: CGFloat = 10
+    var line: CGFloat = 10
+    struct Cache { var width: CGFloat = -1; var rows: [CGFloat] = [] }
+    func makeCache(subviews: Subviews) -> Cache { Cache() }
+    func updateCache(_ cache: inout Cache, subviews: Subviews) { cache = Cache() }
+
+    private func column(_ width: CGFloat) -> CGFloat { max(0, (width - gap * CGFloat(columns - 1)) / CGFloat(columns)) }
+    private func rows(_ views: Subviews, _ width: CGFloat, _ cache: inout Cache) -> [CGFloat] {
+        if cache.width == width { return cache.rows }
+        let cell = ProposedViewSize(width: column(width), height: nil)
+        var out: [CGFloat] = []
+        for start in stride(from: 0, to: views.count, by: columns) {
+            var top: CGFloat = 0
+            for i in start..<min(start + columns, views.count) { top = max(top, views[i].sizeThatFits(cell).height) }
+            out.append(top)
+        }
+        cache.width = width; cache.rows = out
+        return out
+    }
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {
+        var width: CGFloat = 320
+        if let w = proposal.width, w.isFinite { width = w }
+        let r = rows(subviews, width, &cache)
+        return CGSize(width: width, height: r.reduce(0, +) + line * CGFloat(max(0, r.count - 1)))
+    }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) {
+        let w = column(bounds.width), r = rows(subviews, bounds.width, &cache)
+        var y = bounds.minY
+        for (n, height) in r.enumerated() {
+            for c in 0..<columns where n * columns + c < subviews.count {
+                let x = bounds.minX + CGFloat(c) * (w + gap) + w / 2
+                subviews[n * columns + c].place(at: CGPoint(x: x, y: y), anchor: .top, proposal: ProposedViewSize(width: w, height: height))
+            }
+            y += height + line
+        }
+    }
+}
+
 /// Дві колонки, а на великому тексті одна.
 struct TileGrid<Content: View>: View {
     @Environment(\.dynamicTypeSize) private var type
     @ViewBuilder var content: Content
     var body: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10, alignment: .top), count: type.isAccessibilitySize ? 1 : 2), spacing: 10) { content }
+        EvenGrid(columns: type.isAccessibilitySize ? 1 : 2) { content }
     }
 }
 
