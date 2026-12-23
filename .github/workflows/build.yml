@@ -185,6 +185,49 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "test-results-${{ matrix.os }}", path: tests.log, if-no-files-found: ignore, retention-days: 7 }
+      # Знімок кожного розділу з UI-тестів, зменшений до JPEG.
+      - name: Export section screenshots
+        if: always()
+        run: |
+          xcrun xcresulttool export attachments --path tests.xcresult --output-path shots > /dev/null || true
+          for p in shots/*.png; do [ -f "$p" ] || continue; sips -Z 1000 -s format jpeg -s formatOptions 60 "$p" --out "${p%.png}.jpg" > /dev/null && rm "$p"; done
+          ls shots | wc -l
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "test-shots-${{ matrix.os }}", path: shots, if-no-files-found: ignore, retention-days: 7 }
+
+  dish-page:
+    needs: sim-build
+    # Сторінка страви на Apple-чипі: у збірці 12 вона хвилину не ставала вільною. Порівнюємо її з новою і знімаємо стек, якщо процес зайнятий.
+    runs-on: macos-26
+    timeout-minutes: 60
+    permissions: { actions: read, contents: read }
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: simulator-build, path: new }
+      - uses: actions/download-artifact@v4
+        with: { name: simulator-build, path: old, run-id: 51441700472, github-token: "${{ github.token }}" }
+      - name: Repeat the cook mode test
+        run: |
+          XC=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1); [ -n "$XC" ] && sudo xcode-select -s "$XC"
+          DEVICE=$(xcrun simctl create Dish "iPhone 17"); xcrun simctl boot "$DEVICE"
+          perl -e 'alarm shift; exec @ARGV' 1200 xcrun simctl bootstatus "$DEVICE" -b | tail -2
+          (N=0; while true; do P=$(pgrep -f 'Daily.app/Daily$' | head -1); C=0; [ -n "$P" ] && C=$(ps -o %cpu= -p "$P" | tr -d ' ' | cut -d. -f1); if [ "${C:-0}" -gt 60 ]; then N=$((N+1)); else N=0; fi; if [ "$N" = 5 ]; then echo "BUSY $(date +%T) cpu $C $P"; sample "$P" 3 -file "hang-$(date +%H%M%S).txt" > /dev/null 2>&1 || true; fi; sleep 2; done) > busy.log 2>&1 &
+          W=$!; ROOT="$PWD"
+          for v in new old; do
+            I=4; [ "$v" = old ] && I=2
+            cd "$ROOT/$v" && tar -xf sim.tar
+            export TEST_RUNNER_DAILY_FIXTURE="$PWD/vacation.json" TEST_RUNNER_DAILY_CLOCK=2027-06-16T11:40
+            echo "DISH == $v" | tee -a "$ROOT/busy.log"
+            xcodebuild test-without-building -xctestrun "$(ls sim-build/Build/Products/*.xctestrun | head -1)" -destination "platform=iOS Simulator,id=$DEVICE" \
+              -only-testing:DailyUITests/DailyUITests/testCookModeKeepsStepAndTimer -test-iterations $I -parallel-testing-enabled NO > "$ROOT/$v.log" 2>&1 || true
+            grep -E "Test Case .*(passed|failed)|error:|idle notification" "$ROOT/$v.log" | cut -c1-300 | sed 's/^/DISH /' || true
+          done
+          kill $W; cd "$ROOT"; sed 's/^/DISH /' busy.log
+          for f in hang-*.txt; do [ -f "$f" ] || continue; echo "DISH $f"; sed -n '/Sort by top of stack/,/Binary Images/p' "$f" | head -25; grep -E "\(in (Daily|SwiftUI|SwiftUICore)\)" "$f" | sed -E 's/^[ +!:|]*//' | sort | uniq -c | sort -rn | head -60; done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: dish-page, path: "*.txt", if-no-files-found: ignore, retention-days: 7 }
 
   energy:
     needs: build
