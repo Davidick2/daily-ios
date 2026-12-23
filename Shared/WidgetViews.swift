@@ -11,6 +11,8 @@ private let widgetAccent = Color(uiColor: UIColor { $0.userInterfaceStyle == .da
 struct WidgetFocus {
     let symbol: String, label: String, title: String, caption: String
     let end: Date?
+    /// Підпис для малого віджета, де довгий рядок не вміщається.
+    var short: String { symbol == "figure.walk" && caption.hasPrefix("до виходу") ? "до виходу" : caption }
     init(_ v: VView) {
         if v.leaveSoon, let leave = v.leave {
             symbol = "figure.walk"; label = "Скоро виходити"; title = v.leaveT; end = leave
@@ -44,10 +46,12 @@ struct WidgetActionButton: View {
     var body: some View {
         if let a = v.mainAction {
             Button(intent: BlockActionIntent(action: a.id, arg: a.arg, minutes: a.n, expectedDay: v.key)) {
-                Label(a.t, systemImage: DailySymbols.safe(a.icon))
+                ViewThatFits(in: .horizontal) {
+                    Label(a.t, systemImage: DailySymbols.safe(a.icon)).lineLimit(1)
+                    Text(a.t).lineLimit(1).minimumScaleFactor(0.75)
+                }
                     .font(.system(size: 14, weight: .semibold))
-                    .lineLimit(1).minimumScaleFactor(0.75)
-                    .padding(.horizontal, 10)
+                    .padding(.horizontal, 8)
                     .frame(maxWidth: .infinity, minHeight: 34)
                     .foregroundStyle(mode == .fullColor ? Color(.systemBackground) : .primary)
                     .background { if mode == .fullColor { Capsule().fill(widgetAccent) } else { Capsule().fill(.primary.opacity(0.14)) } }
@@ -80,10 +84,10 @@ struct SmallView: View {
             Text(f.title).font(.system(size: 17, weight: .bold)).lineLimit(2).minimumScaleFactor(0.8).padding(.top, 4)
             Spacer(minLength: 2)
             if let end = f.end, end > v.date0 { WidgetDigits(from: v.date0, end: end, size: 28) }
-            Text(f.caption).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
+            Text(f.short).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
             Spacer(minLength: 2)
             if let n = v.next, !v.leaveSoon {
-                Text((n.at.isEmpty ? "" : n.at + " ") + n.t).font(.system(size: 12, weight: .medium)).lineLimit(1)
+                Text((n.at.isEmpty ? "" : n.at + " ") + n.t).font(.system(size: 12, weight: .medium)).lineLimit(2).minimumScaleFactor(0.9)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -114,7 +118,7 @@ struct MediumView: View {
             WidgetHead(f: f)
             Text(f.title).font(.system(size: 17, weight: .bold)).lineLimit(lines).minimumScaleFactor(0.85).padding(.top, 3)
             if let end = f.end, end > v.date0 { WidgetDigits(from: v.date0, end: end, size: 28).padding(.top, 1) }
-            Text(f.caption).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
+            Text(f.caption).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(lines).minimumScaleFactor(0.85)
             Spacer(minLength: 4)
             if button { WidgetActionButton(v: v) }
         }
@@ -127,8 +131,9 @@ struct MediumView: View {
                 Link(destination: blockURL(b.id)) {
                     HStack(alignment: .firstTextBaseline, spacing: 7) {
                         Text(DailyFormat.hmMin(Int(b.s))).font(.system(size: 13, weight: .semibold).monospacedDigit())
-                        Text(b.title).font(.system(size: 13)).lineLimit(next > 2 ? 1 : 2)
+                        Text(b.title).font(.system(size: 13)).lineLimit(next > 2 ? 1 : 2).multilineTextAlignment(.leading)
                     }
+                    .foregroundStyle(Color.primary)
                 }
             }
             if v.up.isEmpty { Text(v.next.map { $0.at + " " + $0.t } ?? "На сьогодні все").font(.system(size: 13)).foregroundStyle(.secondary) }
@@ -163,6 +168,7 @@ struct LargeView: View {
                                 Text(DailyFormat.hmMin(Int(b.s))).font(.system(size: 14, weight: .semibold).monospacedDigit())
                                 Text(b.title).font(.system(size: 14)).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
                             }
+                            .foregroundStyle(Color.primary)
                         }
                         if b.counted && b.type != "fixed" && b.type != "manual" {
                             Button(intent: BlockActionIntent(action: "done", arg: b.id, minutes: 0, expectedDay: v.key)) {
