@@ -8,7 +8,7 @@ import Darwin
 
 enum DailyShared {
     static let defaultGroup = "group.ua.daily.app"
-    static let version = "3.0.1"
+    static let version = "3.1"
 
     /// Застосунок і віджет усередині нього: у розширенні Bundle.main вказує на .appex.
     static var appBundle: Bundle {
@@ -286,6 +286,7 @@ struct VBlock: Codable, Hashable, Identifiable {
     var way: String; var steps: [VStep]; var counted: Bool; var meal: String; var planEnd: Double; var moved: Bool; var big: Bool
     var ask: Bool; var pend: Bool; var soft: Bool; var card: String; var hint: String; var pause: String; var own: Bool
     var chk: [Int]?
+    var dishes: [String]?
 
     var start: Date { DailyFormat.fromMs(sMs) }
     var end: Date { DailyFormat.fromMs(eMs) }
@@ -422,6 +423,9 @@ struct VDish: Codable, Hashable, Identifiable {
     var id: String; var name: String; var ingText: [String]; var steps: [String]; var prep: String?; var portions: Double?
     var heat: String?; var fresh: String?; var minutes: Double?; var store: String?; var extra: Bool?; var k: [Double]?
     var src: String?
+    /// Таймер кожного кроку в секундах (0 — без таймера), дні тижня в меню, прийом їжі, значок.
+    var timers: [Int]?; var days: [Int]?; var role: String?; var pict: String?; var how: String?
+    func timer(_ step: Int) -> Int { guard let timers, timers.indices.contains(step) else { return 0 }; return timers[step] }
 }
 struct VMealInfo: Codable, Hashable { var safety: [String]; var weigh: String; var source: String }
 struct VShopItem: Codable, Hashable, Identifiable { var id: String; var text: String; var name: String; var have: Bool; var bought: Bool; var extra: String; var es: String }

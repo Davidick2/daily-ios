@@ -5,21 +5,33 @@ import WidgetKit
 // Вигляд віджетів. Файл спільний: ті самі екрани показує попередній перегляд у Налаштуваннях.
 // Одна думка на віджет: що зараз, скільки лишилося, коли виходити. Час відлічує система.
 
-private let widgetAccent = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.40, green: 0.85, blue: 0.73, alpha: 1) : UIColor(red: 0, green: 0.43, blue: 0.38, alpha: 1) })
-
+/// Тло віджета: ледь помітний відтінок категорії поточної справи. У прозорому й тонованому режимі iOS його прибирає.
+struct WidgetBackdrop: View {
+    let v: VView?
+    var body: some View {
+        ZStack {
+            Color(.systemBackground)
+            if let v {
+                let tone = WidgetFocus(v).tone
+                LinearGradient(colors: [tone.color.opacity(0.22), tone.color.opacity(0.05)], startPoint: .topLeading, endPoint: .bottomTrailing)
+            }
+        }
+    }
+}
 /// Що саме головне цієї миті: за годину до виходу — вихід, інакше поточна справа.
 struct WidgetFocus {
     let symbol: String, label: String, title: String, caption: String
     let end: Date?
+    let tone: DailyTone
     /// Підпис для малого віджета, де довгий рядок не вміщається.
     var short: String { symbol == "figure.walk" && caption.hasPrefix("до виходу") ? "до виходу" : caption }
     init(_ v: VView) {
         if v.leaveSoon, let leave = v.leave {
-            symbol = "figure.walk"; label = "Скоро виходити"; title = v.leaveT; end = leave
+            symbol = "figure.walk"; label = "Скоро виходити"; title = v.leaveT; end = leave; tone = .road
             let now = String(v.title.prefix(1)).lowercased() + String(v.title.dropFirst())
             caption = v.free ? "до виходу" : "до виходу · зараз " + now
         } else {
-            symbol = v.symbol; label = v.label; title = v.title
+            symbol = v.symbol; label = v.label; title = v.title; tone = v.tone
             end = v.isSleep || v.ask ? nil : v.target
             caption = v.isSleep ? v.sub : v.ask ? v.time + " · уточни" : v.targetText
         }
@@ -32,7 +44,7 @@ struct WidgetDigits: View {
     var size: CGFloat
     var body: some View {
         Text(timerInterval: min(from, end)...end, countsDown: true)
-            .font(.system(size: size, weight: .semibold, design: .rounded).monospacedDigit())
+            .font(.system(size: size, weight: .bold, design: .rounded).monospacedDigit())
             .lineLimit(1).minimumScaleFactor(0.6)
             .multilineTextAlignment(.leading)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -50,11 +62,11 @@ struct WidgetActionButton: View {
                     Label(a.t, systemImage: DailySymbols.safe(a.icon)).lineLimit(1)
                     Text(a.t).lineLimit(1).minimumScaleFactor(0.75)
                 }
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(.system(size: 14, weight: .bold, design: .rounded))
                     .padding(.horizontal, 8)
                     .frame(maxWidth: .infinity, minHeight: 34)
-                    .foregroundStyle(mode == .fullColor ? Color(.systemBackground) : .primary)
-                    .background { if mode == .fullColor { Capsule().fill(widgetAccent) } else { Capsule().fill(.primary.opacity(0.14)) } }
+                    .foregroundStyle(mode == .fullColor ? v.tone.on : .primary)
+                    .background { if mode == .fullColor { Capsule().fill(v.tone.color) } else { Capsule().fill(.primary.opacity(0.14)) } }
                     .contentShape(Capsule())
             }
             .buttonStyle(.plain)
@@ -63,13 +75,17 @@ struct WidgetActionButton: View {
 }
 
 struct WidgetHead: View {
+    @Environment(\.widgetRenderingMode) private var mode
     let f: WidgetFocus
     var body: some View {
-        HStack(spacing: 5) {
-            Image(systemName: f.symbol).accessibilityHidden(true)
+        HStack(spacing: 6) {
+            if mode == .fullColor {
+                Image(systemName: f.symbol).font(.system(size: 11, weight: .bold)).foregroundStyle(f.tone.on)
+                    .frame(width: 22, height: 22).background(f.tone.color, in: RoundedRectangle(cornerRadius: 7, style: .continuous)).accessibilityHidden(true)
+            } else { Image(systemName: f.symbol).accessibilityHidden(true) }
             Text(f.label).lineLimit(1).minimumScaleFactor(0.8)
         }
-        .font(.system(size: 12, weight: .semibold)).foregroundStyle(widgetAccent).widgetAccentable()
+        .font(.system(size: 12, weight: .bold, design: .rounded)).foregroundStyle(f.tone.color).widgetAccentable()
     }
 }
 
@@ -90,6 +106,7 @@ struct SmallView: View {
                 Text((n.at.isEmpty ? "" : n.at + " ") + n.t).font(.system(size: 12, weight: .medium)).lineLimit(2).minimumScaleFactor(0.9)
             }
         }
+        .fontDesign(.rounded)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .widgetURL(blockURL(v.id))
     }
@@ -109,6 +126,7 @@ struct MediumView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             right.frame(width: 134, alignment: .leading)
         }
+        .fontDesign(.rounded)
         .frame(maxHeight: .infinity, alignment: .top)
         .widgetURL(blockURL(v.id))
     }
@@ -130,7 +148,7 @@ struct MediumView: View {
             ForEach(Array(v.up.prefix(next).enumerated()), id: \.offset) { _, b in
                 Link(destination: blockURL(b.id)) {
                     HStack(alignment: .firstTextBaseline, spacing: 7) {
-                        Text(DailyFormat.hmMin(Int(b.s))).font(.system(size: 13, weight: .semibold).monospacedDigit())
+                        Text(DailyFormat.hmMin(Int(b.s))).font(.system(size: 13, weight: .bold).monospacedDigit()).foregroundStyle(b.tone.color)
                         Text(b.title).font(.system(size: 13)).lineLimit(next > 2 ? 1 : 2).multilineTextAlignment(.leading)
                     }
                     .foregroundStyle(Color.primary)
@@ -165,7 +183,8 @@ struct LargeView: View {
                     HStack(spacing: 10) {
                         Link(destination: blockURL(b.id)) {
                             HStack(spacing: 10) {
-                                Text(DailyFormat.hmMin(Int(b.s))).font(.system(size: 14, weight: .semibold).monospacedDigit())
+                                Image(systemName: b.symbol).font(.system(size: 12, weight: .semibold)).foregroundStyle(b.tone.color).frame(width: 26, height: 26).background(b.tone.soft, in: Circle()).accessibilityHidden(true)
+                                Text(DailyFormat.hmMin(Int(b.s))).font(.system(size: 14, weight: .bold).monospacedDigit())
                                 Text(b.title).font(.system(size: 14)).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
                             }
                             .foregroundStyle(Color.primary)
@@ -183,6 +202,7 @@ struct LargeView: View {
             if v.up.isEmpty { Text("Далі на сьогодні нічого").font(.system(size: 14)).foregroundStyle(.secondary) }
             Spacer(minLength: 0)
         }
+        .fontDesign(.rounded)
         .widgetURL(blockURL(v.id))
     }
 }

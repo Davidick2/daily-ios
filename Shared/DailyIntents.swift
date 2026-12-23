@@ -119,6 +119,8 @@ struct DailyActivityAttributes: ActivityAttributes {
         var day: String
         /// Що саме відлічує таймер: «до кінця», «до виходу».
         var caption: String
+        /// Категорія справи: задає колір. Старіші активності її не мають.
+        var cat: String?
     }
     var kind: String
 }
@@ -142,7 +144,7 @@ final class LiveActivityManager: @unchecked Sendable {
         let state = DailyActivityAttributes.ContentState(
             title: v.title, sub: v.sub, icon: v.symbol, start: start, end: end,
             next: v.next.map { $0.at.isEmpty ? $0.t : $0.at + " · " + $0.t } ?? "", blockId: v.id,
-            action: main?.id ?? "", actionTitle: main?.t ?? "", arg: main?.arg ?? "", day: v.key, caption: v.targetText)
+            action: main?.id ?? "", actionTitle: main?.t ?? "", arg: main?.arg ?? "", day: v.key, caption: v.targetText, cat: v.leaveSoon && v.cdMs > 0 ? "walk" : v.cat)
         let content = ActivityContent(state: state, staleDate: end.addingTimeInterval(15 * 60))
         if let a = current.first(where: { $0.attributes.kind == v.cat }) {
             // Той самий вміст не надсилається повторно.
