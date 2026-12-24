@@ -3,15 +3,17 @@ import SwiftUI
 // Лише для симулятора: вигадані дані, час для знімків і лічильники. У збірку для iPhone не потрапляє.
 #if targetEnvironment(simulator)
 enum Fixture {
-    /// DAILY_FIXTURE — шлях до вигаданого профілю. --daily-reset починає з чистого стану.
+    /// DAILY_FIXTURE — шлях до вигаданого профілю. --daily-reset починає з чистого стану, --daily-empty лишає Daily без профілю.
     static func installIfAsked() {
-        let p = ProcessInfo.processInfo, store = DataStore.shared
-        guard let path = p.environment["DAILY_FIXTURE"], let text = try? String(contentsOfFile: path, encoding: .utf8) else { return }
-        if p.arguments.contains("--daily-reset") {
+        let p = ProcessInfo.processInfo, store = DataStore.shared, empty = p.arguments.contains("--daily-empty")
+        let profile = p.environment["DAILY_FIXTURE"].flatMap { try? String(contentsOfFile: $0, encoding: .utf8) }
+        guard empty || profile != nil else { return }
+        if empty || p.arguments.contains("--daily-reset") {
             for u in [store.file, store.backup, store.defaults, store.snapshots, store.photos] { try? FileManager.default.removeItem(at: u) }
             UserDefaults.standard.removeObject(forKey: "daily.cook.session")
         }
-        if !FileManager.default.fileExists(atPath: store.defaults.path) { try? Data(text.utf8).write(to: store.defaults, options: .atomic) }
+        guard !empty, let text = profile, !FileManager.default.fileExists(atPath: store.defaults.path) else { return }
+        try? Data(text.utf8).write(to: store.defaults, options: .atomic)
     }
 }
 
