@@ -6,19 +6,27 @@ final class DailyUITests: XCTestCase {
 
     override func setUp() { continueAfterFailure = false }
 
-    private func launch(clock: String = "2027-06-16T11:40", reset: Bool = true, _ extra: [String] = []) {
+    /// Тестовий час останнього запуску й мить, коли він почався.
+    private var clock = "", started = Date()
+    /// Перезапуск продовжує той самий час: інакше годинник пішов би назад, і щойно зроблена відмітка ще «не настала» б.
+    private func launch(clock start: String = "2027-06-16T11:40", reset: Bool = true, _ extra: [String] = []) {
+        clock = reset ? start : later(clock, Int(Date().timeIntervalSince(started) / 60) + 1)
         app = XCUIApplication()
         app.launchArguments = ["--daily-visual-test", "--daily-perf"] + (reset ? ["--daily-reset"] : []) + extra
         app.launchEnvironment = ["DAILY_CLOCK": clock, "DAILY_FIXTURE": ProcessInfo.processInfo.environment["DAILY_FIXTURE"] ?? ""]
         let day = ", " + String(Int(clock.dropFirst(8).prefix(2)) ?? 0) + " червня"
         start(until: app.staticTexts.matching(NSPredicate(format: "label ENDSWITH %@", day)).firstMatch)
     }
+    private func later(_ time: String, _ minutes: Int) -> String {
+        let hm = time.suffix(5).split(separator: ":").compactMap { Int($0) }, m = hm[0] * 60 + hm[1] + minutes
+        return String(time.prefix(11)) + String(format: "%02d:%02d", m / 60, m % 60)
+    }
     /// Щойно встановлений Daily система інколи відкриває сама, раніше за тест: тоді він працює без тестового годинника й профілю,
     /// а відмітки лягають на справжню дату. Тому кожен запуск шукає ознаку тестового стану, а хибний повторюється.
     private func start(until sign: XCUIElement) {
         for n in 1...3 {
             let before = app.state.rawValue
-            app.launch()
+            started = Date(); app.launch()
             XCTAssertTrue(app.tabBars.buttons["Сьогодні"].waitForExistence(timeout: 90))
             if sign.waitForExistence(timeout: 20) { return }
             print("DAILY-RELAUNCH \(n), стан перед запуском \(before)")
@@ -57,7 +65,7 @@ final class DailyUITests: XCTestCase {
         bar.buttons["Вперед"].tap(); bar.buttons["Назад"].tap(); bar.buttons["Сьогодні"].tap()
         tab("Статистика"); for m in ["30 днів", "Увесь час", "Тиждень"] { app.segmentedControls.buttons[m].tap() }
     }
-    /// Відмітки в стрічці дня потрапляють у статистику.
+    /// Відмітки в стрічці дня переживають перезапуск і однакові в «Статистиці» й «Календарі».
     func testMarksReachStatistics() {
         launch()
         let past = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Раніше сьогодні")).firstMatch; reveal(past); past.tap()
@@ -67,8 +75,9 @@ final class DailyUITests: XCTestCase {
         app.terminate(); _ = app.wait(for: .notRunning, timeout: 30)
         launch(reset: false); tab("Статистика")
         XCTAssertTrue(text("Регулярність").waitForExistence(timeout: 20)); shot("stats-filled")
-        go("Історія днів", "Історія"); shot("stats-history"); back(to: "Статистика")
-        tab("Календар"); app.segmentedControls.buttons["День"].tap(); shot("calendar-day-marks")
+        go("Історія днів", "Історія"); shot("stats-history"); XCTAssertTrue(text("Виконано 3 з ").exists, "Історія бачить три відмітки"); back(to: "Статистика")
+        tab("Календар"); app.segmentedControls.buttons["День"].tap()
+        XCTAssertTrue(text("виконано 3 з ").waitForExistence(timeout: 20), "Календар бачить ті самі три відмітки"); shot("calendar-day-marks")
     }
     func testRoutineCareAndFood() {
         launch()
