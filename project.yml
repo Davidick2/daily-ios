@@ -10,7 +10,7 @@ settings:
   base:
     SWIFT_VERSION: "5.0"
     MARKETING_VERSION: "3.1"
-    CURRENT_PROJECT_VERSION: "14"
+    CURRENT_PROJECT_VERSION: "15"
     TARGETED_DEVICE_FAMILY: "1"
     CODE_SIGN_STYLE: Automatic
     DEVELOPMENT_TEAM: ""
@@ -125,5 +125,7 @@ schemes:
     test:
       config: Debug
       targets: [DailyTests, DailyUITests]
+      # Без відеозапису кожного тесту: на сервері без відеокарти він забирав увесь процесор, і застосунок не встигав відповідати.
+      captureScreenshotsAutomatically: false
     archive:
       config: Release
