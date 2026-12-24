@@ -140,14 +140,14 @@ jobs:
           if [ "$GROUP" = big ]; then xcrun simctl ui "$DEVICE" content_size accessibility-large; fi
           shot warmup vacation $G > /dev/null; rm -f screenshots/*
           for tab in today calendar routine stats settings; do shot "$tab" vacation $G --daily-tab "$tab"; done
-          for sheet in sleep dish cook dishes; do shot "sheet-$sheet" vacation $G --daily-sheet "$sheet"; done
+          for sheet in sleep period dish cook dishes; do shot "sheet-$sheet" vacation $G --daily-sheet "$sheet"; done
           if [ "$GROUP" = light ] || [ "$GROUP" = dark ]; then
             shot leave vacation 2027-06-16T10:20
             shot free vacation 2027-06-16T16:05
             shot evening vacation 2027-06-16T22:55
             shot ask vacation 2027-06-17T15:20
             shot work period 2027-06-16T12:30
-            for sheet in ranges notify meals work; do shot "sheet-$sheet" vacation $G --daily-sheet "$sheet"; done
+            for sheet in ranges chores notify meals work; do shot "sheet-$sheet" vacation $G --daily-sheet "$sheet"; done
             shot widget-gym vacation $G --daily-sheet widget
             shot widget-leave vacation 2027-06-16T10:20 --daily-sheet widget
           fi
@@ -183,8 +183,13 @@ jobs:
           xcrun simctl boot "$DEVICE"
           perl -e 'alarm shift; exec @ARGV' 1200 xcrun simctl bootstatus "$DEVICE" -b | tail -2
       # Після старту система ще кілька хвилин працює у фоні (навантаження до 500), і перший UI-тест падає на запитах до неї.
+      # Служби аналізу фото, моделей і магазину Daily не потрібні: у симуляторі вони лише забирають процесор.
       - name: Wait until the simulator settles
         run: |
+          perl -e 'alarm shift; exec @ARGV' 60 xcrun simctl spawn "$DEVICE" launchctl list > services.txt 2>/dev/null || true
+          for s in $(awk '{ print $3 }' services.txt | grep -E '^com\.apple\.(mediaanalysisd|photoanalysisd|mlhostd|managedappdistributiond|coreidvd|appstored|itunescloudd|knowledgeconstructiond|intelligenceplatformd)$'); do
+            perl -e 'alarm shift; exec @ARGV' 30 xcrun simctl spawn "$DEVICE" launchctl remove "$s" 2>/dev/null && echo "STOPPED $s" || true
+          done
           for i in $(seq 1 60); do
             L=$(sysctl -n vm.loadavg | awk '{ print int($2) }')
             if [ $((i % 6)) = 1 ]; then echo "SETTLE $((i * 10)) s, load $L"; fi
@@ -198,9 +203,9 @@ jobs:
         run: |
           export TEST_RUNNER_DAILY_FIXTURE="$PWD/vacation.json" TEST_RUNNER_DAILY_CLOCK=2027-06-16T11:40
           lim() { perl -e 'alarm shift; exec @ARGV' "$@"; }
-          A="unit testAccessibility testCalendarAndStats testCookModeKeepsStepAndTimer testEmptyProfileShowsImportOnly testFinishTrainingUndoAndRelaunch"
+          A="unit testAccessibility testCalendarAndStats testCookModeKeepsStepAndTimer testEmptyProfileShowsImportOnly testFinishTrainingUndoAndRelaunch testPeriodHoursCanBeChanged"
           B="testSectionsStayResponsive testLaunchTime testManyRecipesStayFast testUnconfirmedLessonCanBeConfirmed testFutureDateChangeDoesNotTouchToday"
-          C="testMarksReachStatistics testRoutineSections testSettingsSections testTwentyTabSwitchesAndTenEdits"
+          C="testMarksReachStatistics testRoutineCareAndFood testRoutineSessionsAndRoad testSettingsSections testTwentyTabSwitchesAndTenEdits"
           case "$PART" in a) LIST="$A";; b) LIST="$B";; c) LIST="$C";; *) LIST="$A $B $C";; esac
           RUN=$(ls sim-build/Build/Products/*.xctestrun | head -1); mkdir -p hang results; touch started tests.log
           DIAG=""; if xcodebuild -help 2>&1 | grep -q collect-test-diagnostics; then DIAG="-collect-test-diagnostics never"; fi
