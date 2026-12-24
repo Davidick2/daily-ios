@@ -595,13 +595,15 @@ var N = (function () {
     (function walk(o, path) {
       if (o && typeof o === 'object' && !Array.isArray(o) && !o.$dailyDeleted) { Object.keys(o).forEach(function (k) { if (path.length || !skip[k]) walk(o[k], path.concat(k)); }); return; }
       var p = path.join('.'), a = get(DEF || {}, p), b = get(next, p); if (JSON.stringify(a) === JSON.stringify(b) || JSON.stringify(b) === JSON.stringify(o)) return;
-      out.push({ path: p, title: pathName(path), mine: o && o.$dailyDeleted ? 'прибрано' : txt(o), plan: txt(b) });
+      var say = path[path.length - 1] === 'day' && typeof (b == null ? o : b) === 'number' ? function (v) { return v == null || v < 0 ? 'немає' : String(E.DAYS[v]).toLowerCase(); } : txt;
+      out.push({ path: p, title: pathName(path), mine: o && o.$dailyDeleted ? 'прибрано' : say(o), plan: say(b) });
     })(mine || {}, []);
     return out.slice(0, 40);
   }
   function pathName(p) {
     var N1 = { week: 'Підйом і сон', gym: 'Тренування', spanish: 'Іспанська', meals: 'Харчування', care: 'Догляд', chores: 'Закупи й заготовки', transport: 'Транспорт', college: 'Коледж', calendar: 'Канікули та свята', periods: 'Практика', templates: 'Шаблон канікул', offPlan: 'Канікули', confirm: 'Підтвердження', alarms: 'Нагадування', offDay: 'Вихідні будні' };
-    var d = p.find(function (x) { return /^[0-6]$/.test(x); }); return (N1[p[0]] || p[0]) + (d != null && p[0] !== 'care' ? ', ' + E.DAYS[+d].toLowerCase() : '');
+    var N2 = { wake: 'підйом', bed: 'сон', lead: 'вечірня підготовка', shortEve: 'вечірня рутина', gym: 'тренування', spanish: 'іспанська', shopping: 'закупи', mealprep: 'заготовки', tpl: 'шаблон' }, w = p[0] === 'offPlan' ? p.map(function (x) { return N2[x]; }).filter(Boolean)[0] : '';
+    var d = p.find(function (x) { return /^[0-6]$/.test(x); }); return (N1[p[0]] || p[0]) + (w ? ' · ' + w : '') + (d != null && p[0] !== 'care' ? ', ' + E.DAYS[+d].toLowerCase() : '');
   }
   function prepareImport(text, saved, fromDemo, replacementPaths) {
     try {

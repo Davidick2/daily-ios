@@ -603,10 +603,10 @@ function DailyEngine() {
       // Без залу перед нею справа лишається на своєму часі, але вже не «після залу».
       put(x, m(x.s), x.after && !chain ? { card: '' } : null);
     });
-    // Закупівля і Meal Prep
+    // Закупівля і заготовки
     if (!i.flags.sick) {
       const a = CH.shopping || {}; if (a.day === i.dow) { const lb = out.find(b => b.dep === 'lunch'), s = Math.max(m(a.start), lb && m(lb.meal.t) <= m(a.start) ? lb.e : 0); add('shopping', 'shopping', a.title || 'Закупівля на тиждень', s, S.shopping && S.shopping.st === 'done' ? Math.max(s, S.shopping.at) : s + m(a.end) - m(a.start), 'manual', { sub: (a.stores || C.chores.shopping.stores).join(', '), items: shopList(db, key).filter(x => !x.have && !x.bought).slice(0, 4).map(x => x.text), until: 1290 }); }
-      const p = Object.assign({}, C.chores.mealprep, CH.mealprep || { day: -1 }); if (p.day === i.dow) { const st = (S.mealprep || {}).step || 0; add('mealprep', 'mealprep', p.title || 'Meal Prep', m(p.start), S.mealprep && S.mealprep.st === 'done' ? Math.max(m(p.start), S.mealprep.at) : Math.max(m(p.end), m(p.end) + ((S.mealprep || {}).ext || 0)), 'manual', { items: p.steps.slice(st, st + 4), sub: 'Етап ' + (st + 1) + ' з ' + p.steps.length, stepN: st, until: 1260 }); menu.forEach(x => { const b = out.find(q => q.id === 'meal-' + x.id); if (b && b.s >= m(p.start) && b.s < m(p.end)) { b.over = true; b.pause = p.title || 'Meal Prep'; } }); }
+      const p = Object.assign({}, C.chores.mealprep, CH.mealprep || { day: -1 }); if (p.day === i.dow) { const st = (S.mealprep || {}).step || 0; add('mealprep', 'mealprep', p.title || 'Заготовки', m(p.start), S.mealprep && S.mealprep.st === 'done' ? Math.max(m(p.start), S.mealprep.at) : Math.max(m(p.end), m(p.end) + ((S.mealprep || {}).ext || 0)), 'manual', { items: p.steps.slice(st, st + 4), sub: 'Етап ' + (st + 1) + ' з ' + p.steps.length, stepN: st, until: 1260 }); menu.forEach(x => { const b = out.find(q => q.id === 'meal-' + x.id); if (b && b.s >= m(p.start) && b.s < m(p.end)) { b.over = true; b.pause = p.title || 'Заготовки'; } }); }
     }
     // Власні події
     (db.state.events || []).filter(x => evOn(x, key)).forEach(x => add('ev-' + x.id, 'custom', x.name, m(x.s), m(x.e), 'fixed', { sub: x.place || '', items: x.note ? [x.note] : [] }));
@@ -734,7 +734,7 @@ function DailyEngine() {
     const g = session(db, key, 'gym'), s = session(db, key, 'spanish'), i = dayInfo(db, key), mp = T.chores && T.chores.mealprep, list = [];
     if (s) list.push('Іспанська ' + hm(s.s) + '–' + hm(s.e) + (needs(db, key, 'spanish') && !(dayS(db, key).conf || {}).spanish ? ' (уточнити)' : ''));
     if (g) list.push(g.name + ' ' + hm(g.s) + '–' + hm(g.e) + ', вихід ' + atT(g.s - db.cfg.gym.walkMin));
-    if (mp && mp.day === i.dow) list.push((mp.title || (db.cfg.chores.mealprep || {}).title || 'Meal Prep') + ' ' + mp.start + '–' + mp.end);
+    if (mp && mp.day === i.dow) list.push((mp.title || (db.cfg.chores.mealprep || {}).title || 'Заготовки') + ' ' + mp.start + '–' + mp.end);
     return 'Завтра: ' + (list.join('; ') || 'вільний день'); }
 
   // ---------- що зараз ----------
