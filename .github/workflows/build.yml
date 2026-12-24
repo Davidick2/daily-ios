@@ -14,10 +14,10 @@ permissions:
   contents: read
 
 jobs:
-  # Комп'ютери з Apple-чипом: на Intel збірка й тести інколи зависають на пів години без жодного повідомлення.
-  # [ipa only] в описі коміту: лише файл для iPhone, на Intel. Для випадку, коли вільних комп'ютерів з Apple-чипом немає.
+  # Комп'ютерів з Apple-чипом інколи бракує, а на Intel збірка інколи зависає: тому межа часу, друга спроба й позначка [apple].
+  # [ipa only] в описі коміту: лише файл для iPhone, без симулятора.
   build:
-    runs-on: ${{ contains(github.event.head_commit.message, '[ipa only]') && 'macos-26-intel' || 'macos-26' }}
+    runs-on: ${{ contains(github.event.head_commit.message, '[apple]') && 'macos-26' || 'macos-26-intel' }}
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
@@ -79,7 +79,7 @@ jobs:
 
   sim-build:
     if: ${{ !contains(github.event.head_commit.message, '[ipa only]') }}
-    runs-on: macos-26
+    runs-on: ${{ contains(github.event.head_commit.message, '[apple]') && 'macos-26' || 'macos-26-intel' }}
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
@@ -104,7 +104,7 @@ jobs:
     # Знімки не потрібні, коли змінилася лише сама перевірка: тоді в описі коміту стоїть [tests only].
     if: ${{ !contains(github.event.head_commit.message, '[tests only]') }}
     needs: sim-build
-    runs-on: macos-26
+    runs-on: ${{ contains(github.event.head_commit.message, '[apple]') && 'macos-26' || 'macos-26-intel' }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
@@ -178,9 +178,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: macos-26, part: a }
-          - { os: macos-26, part: b }
-          - { os: macos-26, part: c }
+          - { os: macos-26-intel, part: a }
+          - { os: macos-26-intel, part: b }
+          - { os: macos-26-intel, part: c }
+          - { os: macos-26, part: all }
           - { os: macos-15, part: all }
     env: { PART: "${{ matrix.part }}" }
     runs-on: ${{ matrix.os }}
@@ -239,11 +240,17 @@ jobs:
             SEL="-only-testing:DailyUITests/DailyUITests/$t"; if [ "$t" = unit ]; then SEL="-only-testing:DailyTests"; fi
             OK=""
             for try in 1 2; do
-              if lim 1500 xcodebuild test-without-building $SEL $DIAG -xctestrun "$RUN" -destination "platform=iOS Simulator,id=$DEVICE" \
+              FROM=$(( $(wc -l < tests.log) + 1 ))
+              if lim 1200 xcodebuild test-without-building $SEL $DIAG -xctestrun "$RUN" -destination "platform=iOS Simulator,id=$DEVICE" \
                 -resultBundlePath "results/$t-$try.xcresult" -parallel-testing-enabled NO >> tests.log 2>&1; then OK=yes; fi
               if [ -n "$OK" ]; then echo "RESULT $t passed, try $try, load $(sysctl -n vm.loadavg)"; if [ $try = 2 ]; then AGAIN="$AGAIN $t"; fi; break; fi
               echo "RESULT $t FAILED, try $try, load $(sysctl -n vm.loadavg)"
               lim 60 xcrun simctl terminate "$DEVICE" ua.daily.app > /dev/null 2>&1 || true
+              # Тест навіть не почався: завис сам симулятор, і без перезавантаження друга спроба зависає так само.
+              if [ $try = 1 ] && ! tail -n "+$FROM" tests.log | grep -q "Test Case .*started"; then
+                echo "REBOOT before $t"; lim 120 xcrun simctl shutdown "$DEVICE" || true; sleep 5
+                lim 120 xcrun simctl boot "$DEVICE" || true; lim 900 xcrun simctl bootstatus "$DEVICE" -b | tail -1 || true; sleep 60
+              fi
               sleep 20
             done
             if [ -z "$OK" ]; then FAILED="$FAILED $t"; fi
