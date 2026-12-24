@@ -259,6 +259,9 @@ function runDailySuite(N, text, expect) {
   // Горизонт сповіщень: важливе не витісняється їжею.
   const many = parse(N.notifications(S('2027-06-14', '05:00'), 16, 60)), key = many.filter(n => ['gym', 'spanish', 'leave'].includes(n.cat)); expect(many.length <= 60 && key.some(n => n.at > S('2027-06-28', '00:00')) && new Set(many.map(n => n.id)).size === many.length, 'important alerts reach the end of the range');
   const hz = parse(N.horizon(S('2027-06-14', '05:00'), 16, 60)); expect(hz.count === many.length && hz.total > hz.count && hz.all < hz.important && hz.important === hz.end, 'notification horizon is reported');
+  // Одна справа має одну назву: у дні, у нагадуванні й у рядку «далі».
+  const shopN = many.filter(n => n.cat === 'shopping' || n.id.endsWith('.mealprep')); expect(shopN.length > 1 && shopN.every(n => { const [, k, id] = n.id.split('.'); return sday(k).blocks.find(b => b.id === id).title === n.title; }), 'reminders use the name of the activity');
+  expect(['23:50', '02:00'].every((h, i) => { const v = parse(N.view(S(i ? '2027-06-17' : '2027-06-16', h))); return v.isSleep !== false && v.next.t === 'Підйом'; }), 'night points at the same wake-up before and after midnight');
   // Відбиток віджета: змінюється лише від того, що віджет показує.
   const sg = () => parse(N.sig(S('2027-06-14', '05:00'))).sig, s0 = sg(); N.shopMark('x', 'have'); N.setPath('care.hair', '["Інше"]'); expect(sg() !== s0, 'today checklist changes the widget'); const s1 = sg(); N.shopMark('y', 'have'); N.setDay('2027-06-26', 'wake', '"10:00"'); expect(sg() === s1, 'shopping and far dates do not reload the widget');
   // Рік уперед: кожен день будується, підйом і сон додатні, також у дні зміни часу.
