@@ -155,7 +155,7 @@ struct CareRoutineView: View {
                 Section("Не додано без твого підтвердження") { ForEach(c.notAdded, id: \.self) { Text($0).foregroundStyle(DailyPalette.quiet) } }
             }
         }
-        .navigationTitle(entry.title)
+        .navigationTitle(entry.title).navigationBarTitleDisplayMode(.inline)
         .sheet(item: Binding(get: { editList.map { IdString(id: $0) } }, set: { editList = $0?.id })) { x in
             StringListEditor(title: careListNames[x.id] ?? x.id, path: "care." + x.id,
                              hint: "Засіб вставляється як @id, наприклад @lotion. Список засобів — у «Мої засоби».")
@@ -224,7 +224,7 @@ struct ProductsView: View {
                 } }
             }
         }
-        .navigationTitle("Мої засоби")
+        .navigationTitle("Мої засоби").navigationBarTitleDisplayMode(.inline)
     }
 }
 
@@ -337,7 +337,7 @@ struct MealSafetyView: View {
             Section("Безпека") { ForEach(i?.safety ?? [], id: \.self) { Text($0) } }
             if let s = i?.source { Section { Text(s).font(.caption).foregroundStyle(DailyPalette.quiet) } }
         }
-        .navigationTitle("Зберігання")
+        .navigationTitle("Зберігання").navigationBarTitleDisplayMode(.inline)
     }
 }
 
@@ -423,7 +423,7 @@ struct CollegeView: View {
             }
             if let s = c["source"] as? String { Section { Text(s).font(.caption).foregroundStyle(DailyPalette.quiet) } }
         }
-        .navigationTitle("Коледж")
+        .navigationTitle("Коледж").navigationBarTitleDisplayMode(.inline)
     }
 }
 
@@ -461,7 +461,7 @@ struct CollegeDayEditor: View {
             }
             if let error { Text(error).foregroundStyle(.red) }
         }
-        .navigationTitle(weekdayNames[day])
+        .navigationTitle(weekdayNames[day]).navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Зберегти", action: save) } }
         .onAppear {
             let rows = model.engine.value("college.lessons.\(day)") as? [[String: Any]] ?? []
@@ -525,7 +525,7 @@ struct TransportView: View {
                 Toggle("Завжди обирати рейс із запасом", isOn: Binding(get: { model.engine.bool("transport.preferBuffer") }, set: { model.set("transport.preferBuffer", $0) }))
             }
         }
-        .navigationTitle("Транспорт")
+        .navigationTitle("Транспорт").navigationBarTitleDisplayMode(.inline)
     }
 }
 
@@ -547,7 +547,7 @@ struct HomeByEditor: View {
                 }
             } footer: { Text("Якщо час задано, Daily бере рейс, який з ним сходиться. Вимкнено — час удома рахується за розкладом автобусів.") }
         }
-        .navigationTitle("Вдома після коледжу")
+        .navigationTitle("Вдома після коледжу").navigationBarTitleDisplayMode(.inline)
     }
 }
 
@@ -636,7 +636,7 @@ struct SessionsView: View {
                 Button("Речі з собою") { showItems = true }
             }
         }
-        .navigationTitle(kind == "gym" ? "Тренування" : "Іспанська")
+        .navigationTitle(kind == "gym" ? "Тренування" : "Іспанська").navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $showItems) { StringListEditor(title: "Речі з собою", path: kind + ".items") }
     }
 }

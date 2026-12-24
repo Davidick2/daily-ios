@@ -73,7 +73,7 @@ struct SleepScreen: View {
         VStack(alignment: .leading, spacing: 5) {
             IconTile(symbol: symbol, tone: tone, size: 34)
             Text(title).font(.caption.weight(.semibold)).foregroundStyle(DailyPalette.quiet)
-            Text(value).font(.system(.title, design: .rounded).weight(.semibold).monospacedDigit()).lineLimit(1).minimumScaleFactor(0.6)
+            Text(value).font(.system(.title, design: .rounded).weight(.semibold).monospacedDigit()).lineLimit(1).minimumScaleFactor(type.isAccessibilitySize ? 1 : 0.6)
         }
         .accessibilityElement(children: .combine)
     }

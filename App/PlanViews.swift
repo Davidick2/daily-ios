@@ -236,7 +236,7 @@ struct WorkView: View {
             if let w = model.engine.work(id) { WorkContent(w: w, open: { day = IdString(id: $0) }) }
             else { Text("Періодів практики немає").foregroundStyle(DailyPalette.quiet) }
         }
-        .navigationTitle("Практика")
+        .navigationTitle("Практика").navigationBarTitleDisplayMode(.inline)
         .sheet(item: $day) { DayEditor(key: $0.id) }
     }
 }
@@ -383,7 +383,7 @@ struct LeaveFixEditor: View {
                 }
             } footer: { Text("Використай, якщо розклад автобусів застарів. Для однієї дати час виходу змінюється в Календарі.") }
         }
-        .navigationTitle("Вихід до коледжу")
+        .navigationTitle("Вихід до коледжу").navigationBarTitleDisplayMode(.inline)
     }
 }
 
@@ -398,7 +398,7 @@ struct ChoresEditor: View {
             chore("Закупи", "chores.shopping", own)
             chore("Заготовки", "chores.mealprep", own)
         }
-        .navigationTitle("Закупи й заготовки")
+        .navigationTitle("Закупи й заготовки").navigationBarTitleDisplayMode(.inline)
     }
     @ViewBuilder private func chore(_ title: String, _ base: String, _ own: Bool) -> some View {
         if model.engine.value(base) != nil {

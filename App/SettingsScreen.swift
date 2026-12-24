@@ -158,7 +158,7 @@ struct SigningDiagnosticsView: View {
                 Text("Це дані фактично встановлених підписів і профілів. Для роботи віджета потрібна спільна група App Group або спільна група Keychain в обох підписах.")
             }
         }
-        .navigationTitle("Підпис і сховище")
+        .navigationTitle("Підпис і сховище").navigationBarTitleDisplayMode(.inline)
     }
 }
 

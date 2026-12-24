@@ -54,7 +54,7 @@ struct RangesScreen: View {
             Button { editing = r } label: {
                 HStack {
                     label(r)
-                    Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary).accessibilityHidden(true)
+                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary).accessibilityHidden(true)
                 }
                 .contentShape(Rectangle())
             }
