@@ -6,7 +6,8 @@ on:
     branches: [main]
 
 concurrency:
-  group: daily-${{ github.ref }}
+  # [parallel] в описі коміту: попередня перевірка доходить до кінця. Без позначки новий коміт її скасовує.
+  group: daily-${{ github.ref }}-${{ contains(github.event.head_commit.message, '[parallel]') && github.sha || 'one' }}
   cancel-in-progress: true
 
 permissions:
@@ -101,7 +102,9 @@ jobs:
     timeout-minutes: 60
     strategy:
       fail-fast: false
-      matrix: { group: [light, dark, big, compact] }
+      matrix:
+        # [big only]: лише великий шрифт, коли решта екранів не змінилася.
+        group: ${{ fromJSON(contains(github.event.head_commit.message, '[big only]') && '["big"]' || '["light","dark","big","compact"]') }}
     env: { GROUP: "${{ matrix.group }}" }
     steps:
       - uses: actions/download-artifact@v4
@@ -204,7 +207,7 @@ jobs:
           export TEST_RUNNER_DAILY_FIXTURE="$PWD/vacation.json" TEST_RUNNER_DAILY_CLOCK=2027-06-16T11:40
           lim() { perl -e 'alarm shift; exec @ARGV' "$@"; }
           A="unit testAccessibility testCalendarAndStats testCookModeKeepsStepAndTimer testEmptyProfileShowsImportOnly testFinishTrainingUndoAndRelaunch testPeriodHoursCanBeChanged"
-          B="testSectionsStayResponsive testLaunchTime testManyRecipesStayFast testUnconfirmedLessonCanBeConfirmed testFutureDateChangeDoesNotTouchToday"
+          B="testNestedSections testSectionsStayResponsive testLaunchTime testManyRecipesStayFast testUnconfirmedLessonCanBeConfirmed testFutureDateChangeDoesNotTouchToday"
           C="testMarksReachStatistics testRoutineCareAndFood testRoutineSessionsAndRoad testSettingsSections testTwentyTabSwitchesAndTenEdits"
           case "$PART" in a) LIST="$A";; b) LIST="$B";; c) LIST="$C";; *) LIST="$A $B $C";; esac
           RUN=$(ls sim-build/Build/Products/*.xctestrun | head -1); mkdir -p hang results; touch started tests.log
