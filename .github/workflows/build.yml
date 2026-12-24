@@ -15,8 +15,9 @@ permissions:
 
 jobs:
   # Комп'ютери з Apple-чипом: на Intel збірка й тести інколи зависають на пів години без жодного повідомлення.
+  # [ipa only] в описі коміту: лише файл для iPhone, на Intel. Для випадку, коли вільних комп'ютерів з Apple-чипом немає.
   build:
-    runs-on: macos-26
+    runs-on: ${{ contains(github.event.head_commit.message, '[ipa only]') && 'macos-26-intel' || 'macos-26' }}
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
@@ -77,6 +78,7 @@ jobs:
           retention-days: 7
 
   sim-build:
+    if: ${{ !contains(github.event.head_commit.message, '[ipa only]') }}
     runs-on: macos-26
     timeout-minutes: 40
     steps:
