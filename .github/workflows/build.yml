@@ -178,6 +178,16 @@ jobs:
           echo "DEVICE=$DEVICE" >> "$GITHUB_ENV"
           xcrun simctl boot "$DEVICE"
           perl -e 'alarm shift; exec @ARGV' 1200 xcrun simctl bootstatus "$DEVICE" -b | tail -2
+      # Після старту система ще кілька хвилин працює у фоні (навантаження до 500), і перший UI-тест падає на запитах до неї.
+      - name: Wait until the simulator settles
+        run: |
+          for i in $(seq 1 60); do
+            L=$(sysctl -n vm.loadavg | awk '{ print int($2) }')
+            if [ $((i % 6)) = 1 ]; then echo "SETTLE $((i * 10)) s, load $L"; fi
+            if [ "$i" -gt 3 ] && [ "$L" -lt 60 ]; then break; fi
+            sleep 10
+          done
+          echo "SETTLED after $((i * 10)) s, load $L"
       - name: Unit and UI tests
         run: |
           export TEST_RUNNER_DAILY_FIXTURE="$PWD/vacation.json" TEST_RUNNER_DAILY_CLOCK=2027-06-16T11:40
