@@ -128,14 +128,17 @@ struct SigningInfo {
 /// тому Daily показує дату й нагадує заздалегідь.
 enum SigningTerm {
     static let end: Date? = {
+        var dates = [SigningInfo.app.expires, SigningInfo.widget?.expires]
         #if targetEnvironment(simulator)
         let a = ProcessInfo.processInfo.arguments
         if let i = a.firstIndex(of: "--daily-signed-until"), a.indices.contains(i + 1), a[i + 1].count == 16 {
-            return DailyFormat.date(String(a[i + 1].prefix(10)), minute: DailyFormat.minutes(String(a[i + 1].suffix(5))))
+            dates = [DailyFormat.date(String(a[i + 1].prefix(10)), minute: DailyFormat.minutes(String(a[i + 1].suffix(5))))]
         }
         #endif
-        return [SigningInfo.app.expires, SigningInfo.widget?.expires].compactMap { $0 }.min()
+        return known(dates, launch: DailyClock.now)
     }()
+    /// Раніша з дат. Якщо Daily запустився вже після неї, підпис поновлено без заміни файла, і стара дата нічого не означає.
+    static func known(_ dates: [Date?], launch: Date) -> Date? { dates.compactMap { $0 }.min().flatMap { $0 > launch ? $0 : nil } }
     static let advice = "Потім iPhone не зможе його відкрити. Підключи телефон до ноутбука й онови Daily у Sideloadly, дані залишаться."
 
     static func text(_ end: Date) -> String { DailyFormat.dayMonth(end) + ", " + DailyFormat.hm(end) }
