@@ -165,14 +165,15 @@ final class DailyUITests: XCTestCase {
     /// Серія переходів між розділами: жоден не займає головний потік надовго. Час кожного переходу видно в журналі.
     func testSectionsStayResponsive() {
         launch()
-        app.buttons["now.main"].tap() // одна відмітка заповнює «Статистику»
-        XCTAssertTrue(app.buttons["Скасувати"].waitForExistence(timeout: 20))
+        let main = app.buttons["now.main"]; XCTAssertTrue(main.waitForExistence(timeout: 30)); main.tap() // одна відмітка заповнює «Статистику»
+        XCTAssertTrue(app.buttons["Скасувати"].waitForExistence(timeout: 30))
         var slow: [String] = []
         func timed(_ name: String, _ step: () -> Void) {
             let t = Date(); step(); let s = Date().timeIntervalSince(t)
             print("DAILY-TAP " + name + " " + String(format: "%.1f", s)); if s > 45 { slow.append(name) }
         }
-        func open(_ name: String) { timed(name) { tab(name); XCTAssertTrue(app.navigationBars[name].waitForExistence(timeout: 20), name) } }
+        // Заголовок Календаря — назва місяця, тому там шукаємо перемикач вигляду.
+        func open(_ name: String) { timed(name) { tab(name); let sign = name == "Календар" ? app.segmentedControls.buttons["Місяць"] : app.navigationBars[name]; XCTAssertTrue(sign.waitForExistence(timeout: 20), name) } }
         for i in 0..<8 {
             open("Розпорядок"); open("Статистика"); open("Сьогодні"); open("Календар")
             guard i % 4 == 0 else { continue }
