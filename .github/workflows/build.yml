@@ -181,7 +181,7 @@ jobs:
       - name: Unit and UI tests
         run: |
           export TEST_RUNNER_DAILY_FIXTURE="$PWD/vacation.json" TEST_RUNNER_DAILY_CLOCK=2027-06-16T11:40
-          B=""; for t in testLaunchTime testMarksReachStatistics testRoutineSections testSectionsStayResponsive testSettingsSections testTwentyTabSwitchesAndTenEdits testUnconfirmedLessonCanBeConfirmed; do B="$B DailyUITests/DailyUITests/$t"; done
+          B=""; for t in testLaunchTime testManyRecipesStayFast testMarksReachStatistics testRoutineSections testSectionsStayResponsive testSettingsSections testTwentyTabSwitchesAndTenEdits testUnconfirmedLessonCanBeConfirmed; do B="$B DailyUITests/DailyUITests/$t"; done
           SEL=""; for t in $B; do case "$PART" in a) SEL="$SEL -skip-testing:$t";; b) SEL="$SEL -only-testing:$t";; esac; done
           (while sleep 90; do echo "LOAD $(sysctl -n vm.loadavg) | $(ps -Aro %cpu=,comm= | head -5 | awk '{ n = split($2, a, "/"); printf "%s %s; ", $1, a[n] }')"; done > load.log) & W=$!
           xcodebuild test-without-building $SEL -xctestrun "$(ls sim-build/Build/Products/*.xctestrun | head -1)" \
