@@ -800,7 +800,7 @@ function DailyEngine() {
     let n = R.next;
     if (b.id === 'gym') { const ds = R.after.find(x => x.dep === 'dinner' || x.dep === 'lunch'); v.next = { t: 'Додому, душ' + (ds ? ', ' + (ds.dep === 'dinner' ? 'вечеря' : 'обід') : ''), at: now >= b.planEnd ? '' : hm(b.planEnd) }; }
     else if (b.steps && v.step < b.steps.length - 1) v.next = { t: b.steps[v.step + 1].t, at: hm(b.steps[v.step + 1].s) };
-    else if (n) v.next = { t: n.steps ? n.steps[0].t : n.title, at: hm(n.s) };
+    else if (n) v.next = { t: n.steps ? n.steps[0].t : n.id === 'wake' ? 'Підйом' : n.title, at: hm(n.s) };
     else { const a = wakeFor(db, addDays(key, 1)); v.next = { t: 'Підйом', at: hm(a.wake) }; }
     if (v.next && n && n.id === 'work-go') v.next.t = 'Вихід на практику';
     if (v.next && n && n.steps && !b.steps) { v.next.t = n.way === 'out' ? 'Вихід із дому' : 'Дорога додому'; v.next.at = hm(n.way === 'out' ? n.s : n.plan.leave); }
@@ -901,7 +901,7 @@ function DailyEngine() {
       if (gy) { const go = has('gym-go'); push('gym', 'gym', (go ? go.s : gy.s) - N.leadGym, gy.title + ' ' + atT(gy.s), (go ? 'Вихід ' + atT(go.s) + '. ' : '') + 'Візьми: ' + db.cfg.gym.items.join(', ').toLowerCase()); if (go && D.tpl) push('leave', 'gym-go', go.s, 'Час виходити до залу', go.sub, { block: 'gym-go' }); }
       // Непідтверджене заняття не оголошується як гарантоване: про нього питає окреме нагадування напередодні.
       const sp = has('spanish'); if (sp && !sp.ask) push('spanish', 'spanish', sp.s - N.leadSpanish, 'Іспанська о ' + hm(sp.s), db.cfg.spanish.items.slice(1).join(', '));
-      const sh = has('shopping'); if (sh) push('shopping', 'shopping', sh.s, 'Закупівля продуктів', sh.sub);
+      const sh = has('shopping'); if (sh) push('shopping', 'shopping', sh.s, sh.title, sh.sub);
       const mp = has('mealprep'); if (mp) push('prep', 'mealprep', mp.s, mp.title, mp.items[0]);
       [['prep', 'prep'], ['hyg-pm', 'care'], ['presleep', 'sleep']].forEach(([id, c]) => { const b = has(id); if (b) push(c, id, b.s, b.title, b.items.slice(0, 4).join('\n'), { block: id }); });
       D.blocks.filter(b => b.cat === 'custom' && !isClosed(b)).forEach(b => push('lesson', b.id, b.s - 15, b.title + ' о ' + hm(b.s), b.sub));
