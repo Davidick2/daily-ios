@@ -137,6 +137,26 @@ function runDailySuite(N, text, expect) {
   sact('2027-06-14', '12:52', { id: 'finish', arg: 'gym' }); expect(JSON.stringify(sday('2027-06-14', '12:53').blocks.map(b => [b.id, b.s])) === late, 'double tap keeps one finish');
   const packed = N.pack(), cfg = N.defaults(); N.init(cfg, packed); expect(JSON.stringify(sday('2027-06-14', '12:53').blocks.map(b => [b.id, b.s])) === late, 'finish survives restart');
   sact('2027-06-14', '12:54', { id: 'undo' }); expect(sday('2027-06-14', '11:30').blocks.find(b => b.id === 'gym').st === 'now', 'undo finish');
+  // Відмітка раніше за план, відкладання й пропуск рухають решту кроків після залу.
+  const G1 = '2027-06-14', at1 = id => span(q.blocks.find(b => b.id === id)), step1 = (t, o) => { sact(G1, t, o); q = sday(G1, t); };
+  step1('12:50', { id: 'finish', arg: 'gym' }); step1('12:50', { id: 'done', arg: 'gym-home' }); step1('12:50', { id: 'done', arg: 'shower' });
+  expect(at1('st-lunch') === '12:50–13:10' && at1('meal-m2') === '13:10–13:40' && sview(G1, '12:50').id === 'st-lunch', 'early marks pull cooking and lunch');
+  step1('12:55', { id: 'snooze', arg: 'st-lunch', n: 10 }); expect(at1('st-lunch') === '13:05–13:25' && at1('meal-m2') === '13:25–13:55' && sview(G1, '12:55').id !== 'st-lunch', 'snooze moves the step and lunch');
+  step1('13:06', { id: 'snooze', arg: 'st-lunch', n: 10 }); expect(at1('st-lunch') === '13:16–13:36' && at1('meal-m2') === '13:36–14:06', 'second snooze counts from now');
+  step1('13:20', { id: 'skip', arg: 'st-lunch' }); expect(at1('meal-m2') === '13:20–13:50' && sview(G1, '13:20').id === 'meal-m2', 'skipped step frees its time');
+  step1('13:21', { id: 'move', arg: 'meal-m2', to: 850 }); expect(at1('meal-m2') === '14:10–14:40', 'moved step stands at the chosen time');
+  // Відкладання діє і тоді, коли справу вже посунула попередня, а вечірні кроки не лягають поверх їжі чи сну.
+  sact(G1, '13:22', { id: 'clear' }); q = sday(G1, '08:00'); const lane = x => x.blocks.filter(b => !b.over && !b.pend && !['done', 'skipped', 'cancelled'].includes(b.st) && b.id !== 'sleep').sort((a, b) => a.s - b.s), calm = x => lane(x).every((b, i, l) => !i || b.s >= l[i - 1].e);
+  for (const id of q.blocks.filter(b => ['am', 'pm'].includes(b.group)).map(b => b.id)) {
+    const b0 = sday(G1, '08:00').blocks.find(b => b.id === id), t0 = hm(b0.s + 1), again = hm(b0.s + 12);
+    sact(G1, t0, { id: 'snooze', arg: id, n: 10 }); const one = sday(G1, t0), v1 = sview(G1, t0).id; sact(G1, again, { id: 'snooze', arg: id, n: 10 }); const two = sday(G1, again), v2 = sview(G1, again).id;
+    const s1 = one.blocks.find(b => b.id === id).s, s2 = two.blocks.find(b => b.id === id).s;
+    expect(v1 !== id && v2 !== id && s1 >= b0.s + 11 && s2 >= b0.s + 22 && calm(one) && calm(two) && two.blocks.find(b => b.id === 'sleep').s >= Math.min(1410, s2), 'snooze twice ' + id); sact(G1, again, { id: 'clear' });
+  }
+  N.setPath('notes.' + G1, '{"gym":"Клуб зачиняється раніше"}'); const told = t => sday(G1, t).warn.includes('Клуб зачиняється раніше'); const before1 = told('11:00'); sact(G1, '12:30', { id: 'finish', arg: 'gym' });
+  expect(before1 && !told('12:31'), 'club note disappears after the training'); sact(G1, '12:32', { id: 'clear' }); N.setPath('notes.' + G1, 'null');
+  const late1 = sday(G1, '08:00').blocks.filter(b => b.cat === 'meal').pop(); sact(G1, '20:30', { id: 'move', arg: late1.id, to: 1390 }); q = sday(G1, '20:30');
+  expect(calm(q) && q.blocks.find(b => b.id === late1.id).s === 1390 && q.blocks.find(b => b.id === 'sleep').s === 1410, 'evening steps leave room for a late meal'); sact(G1, '20:31', { id: 'clear' });
   // Непідтверджене заняття: без сигналу про початок, без впливу на статистику, скасування лише цього дня.
   N.setPath('confirm.2027-06-17', '{"name":"Свято","what":["spanish"]}'); q = sday('2027-06-17'); const sp = q.blocks.find(b => b.id === 'spanish');
   expect(sp.ask && !sp.counted && sview('2027-06-17', '16:10').actions.map(a => a.id).join() === 'confirm,decline', 'unconfirmed lesson');
