@@ -67,6 +67,7 @@ final class DailyUITests: XCTestCase {
         app.terminate(); _ = app.wait(for: .notRunning, timeout: 30)
         launch(reset: false); tab("Статистика")
         XCTAssertTrue(text("Регулярність").waitForExistence(timeout: 20)); shot("stats-filled")
+        go("Історія днів", "Історія"); shot("stats-history"); back(to: "Статистика")
         tab("Календар"); app.segmentedControls.buttons["День"].tap(); shot("calendar-day-marks")
     }
     func testRoutineCareAndFood() {
@@ -80,6 +81,15 @@ final class DailyUITests: XCTestCase {
     func testSettingsSections() {
         launch()
         tab("Налаштування"); walk(["Підйом і сон", "Канікули та свята", "Практика", "Коледж", "Іспанська", "Тренування", "Закупи й заготовки", "Вдома після коледжу", "Сповіщення", "Віджети й Live Activity", "Дані та копії", "Діагностика"], root: "Налаштування")
+    }
+    /// Екрани другого рівня, до яких не доходить обхід розділів.
+    func testNestedSections() {
+        launch(); tab("Налаштування")
+        for (outer, inner) in [("Дані та копії", "Автоматичні копії"), ("Діагностика", "Підпис і сховище")] {
+            go(outer, outer); go(inner, inner); shot("nested-" + inner); back(to: outer); back(to: "Налаштування")
+        }
+        tab("Розпорядок"); go("Коледж", "Коледж"); go("Редагувати уроки", "Понеділок"); shot("nested-Уроки"); back(to: "Коледж"); back(to: "Розпорядок")
+        go("Транспорт", "Транспорт"); go("Час удома після коледжу", "Вдома після коледжу"); back(to: "Транспорт"); go("Виправити час виходу", "Вихід до коледжу"); shot("nested-Вихід")
     }
     private func walk(_ names: [String], root: String) {
         for n in names {
@@ -105,15 +115,24 @@ final class DailyUITests: XCTestCase {
         launch(reset: false)
         XCTAssertTrue(app.buttons["now.main"].waitForExistence(timeout: 20)); XCTAssertTrue(app.buttons["now.main"].label.contains("Закінчив тренування"), "Сьогоднішнє тренування лишилося")
         openPeriod(); reveal(monday); XCTAssertFalse(monday.isSelected, "Зміна пережила перезапуск")
-        reveal(reset); reset.tap(); wait(monday, selected: true); XCTAssertFalse(reset.exists)
+        reveal(reset); reset.tap()
+        for _ in 0..<40 where reset.exists { usleep(500_000) }
+        XCTAssertFalse(reset.exists, "Після повернення до шаблону кнопка зникає")
+        for _ in 0..<4 where !(monday.exists && monday.isHittable) { app.swipeDown(velocity: .slow) } // рядок поза екраном список прибирає
+        wait(monday, selected: true)
     }
     private func openPeriod() {
         tab("Налаштування")
-        for name in ["Канікули та свята", "Літні вихідні"] {
-            let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
-            XCTAssertTrue(row.waitForExistence(timeout: 20), name); reveal(row); row.tap()
-        }
-        XCTAssertTrue(app.navigationBars["Літні вихідні"].waitForExistence(timeout: 20))
+        go("Канікули та свята", "Канікули та свята"); go("Літні вихідні", "Літні вихідні")
+    }
+    private func go(_ name: String, _ title: String) {
+        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
+        _ = row.waitForExistence(timeout: 5); reveal(row); row.tap()
+        XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 20), title)
+    }
+    private func back(to title: String) {
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 20), "Повернення: " + title)
     }
     private func wait(_ e: XCUIElement, selected: Bool) {
         for _ in 0..<40 { if e.exists && e.isSelected == selected { return }; usleep(500_000) }
