@@ -522,18 +522,20 @@ function DailyEngine() {
       const endAt = done ? Math.max(g.at, gy.s) : over ? now : gy.e;
       add('gym', 'gym', gy.name, gy.s, done ? endAt : Math.max(gy.e, endAt), 'manual', { place: G.place, planEnd: gy.e, over, limit, big: true, until: limit });
       if (!off) {
-        gymEnd = endAt; const h = endAt + G.walkMin, q = h + G.showerMin;
-        add('gym-home', 'home', 'Повернутися додому', endAt, h, 'flex', { sub: G.walkMin + ' хв', items: ['Душ', 'Далі їжа'], group: 'post', ord: gy.e });
-        add('shower', 'hygiene', 'Душ', h, q, 'flex', { items: ['Прийняти душ', 'Чистий одяг'], group: 'post', ord: gy.e + G.walkMin });
+        // Відмічений крок закінчується в мить відмітки, відкладений стає пізніше, і решта ланцюжка йде одразу за ним.
+        const lag = id => (S[id] || {}).shift || 0, till = (id, e) => { const x = S[id] || {}, z = e + lag(id); return (x.st === 'done' || x.st === 'skipped') && x.at != null ? Math.min(z, Math.max(endAt, x.at)) : z; };
+        gymEnd = endAt; const h = till('gym-home', endAt + G.walkMin), q = till('shower', h + G.showerMin);
+        add('gym-home', 'home', 'Повернутися додому', endAt, endAt + G.walkMin, 'flex', { sub: G.walkMin + ' хв', items: ['Душ', 'Далі їжа'], group: 'post', ord: gy.e });
+        add('shower', 'hygiene', 'Душ', h, h + G.showerMin, 'flex', { items: ['Прийняти душ', 'Чистий одяг'], group: 'post', ord: gy.e + G.walkMin + lag('gym-home') });
         // Перекус, що припадає на тренування, стає після душу; вечеря зсувається разом із завершенням залу.
-        const planQ = gy.e + G.walkMin + G.showerMin, delta = endAt - gy.e; let c = q, p0 = tg ? m(tg[1]) + G.walkMin + G.showerMin : 0, o0 = planQ;
+        const planQ = gy.e + G.walkMin + G.showerMin, delta = endAt - gy.e; let c = q, p0 = tg ? m(tg[1]) + G.walkMin + G.showerMin : 0, o0 = planQ + lag('gym-home') + lag('shower');
         post.forEach(x => {
           const gap = Math.max(0, x.s - p0), len = x.e - x.s; c += gap; o0 += gap;
           if (x.step) put(x.step, c, { group: 'post', ord: o0 }); else meal(x.meal, c, c + len, { group: 'post', dep: 'lunch', ord: o0 });
-          c += len; o0 += len; p0 = x.e;
+          const id = x.step ? 'st-' + x.step.id : 'meal-' + x.meal.id; c = till(id, c + len); o0 += len + lag(id); p0 = x.e;
         });
-        menu.filter(x => x.role === 'snack' && !used.has(x.id) && !out.some(b => b.id === 'meal-' + x.id) && m(x.t) >= ps && m(x.t) <= planQ + 5).forEach(x => { meal(x, c, c + 15, { group: 'post', ord: planQ }); c += 15; });
-        const dn = menu.find(x => x.role === 'dinner'); if (dn && gy.s > 840) { const t = Math.max(planQ, m(dn.t)), s = Math.max(c, t + delta); meal(dn, s, s + 30, { group: 'post', dep: 'dinner', ord: t, keep: true }); }
+        menu.filter(x => x.role === 'snack' && !used.has(x.id) && !out.some(b => b.id === 'meal-' + x.id) && m(x.t) >= ps && m(x.t) <= planQ + 5).forEach(x => { meal(x, c, c + 15, { group: 'post', ord: o0 }); c = till('meal-' + x.id, c + 15); o0 += lag('meal-' + x.id); });
+        const dn = menu.find(x => x.role === 'dinner'); if (dn && gy.s > 840) { const t = Math.max(planQ, m(dn.t)), s = Math.max(c, t + delta); meal(dn, s, s + 30, { group: 'post', dep: 'dinner', ord: Math.max(t, o0) }); }
         const lb = out.find(b => b.dep === 'lunch'); if (lb && !chain && lb.s < q && lb.s >= gy.s) { lb.s = q; lb.e = q + 30; }
       }
     }
@@ -594,33 +596,59 @@ function DailyEngine() {
     if (T) out.forEach(b => { if (b.id === 'shopping' || b.id === 'mealprep') b.until = b.e; });
     let R = out.filter(b => !b.hide && b.e > b.s);
     // Відкладання та зсув залежних гнучких справ
-    R.forEach(b => { const x = S[b.id]; if (x && x.shift) { b.s += x.shift; b.e += x.shift; b.ord += x.shift; b.moved = true; } if (x && x.ext && b.id !== 'mealprep' && b.id !== 'gym') b.e += x.ext; });
+    R.forEach(b => { const x = S[b.id]; b.raw = b.s; if (x && x.shift) { b.s += x.shift; b.e += x.shift; b.ord += x.shift; b.moved = true; } if (x && x.ext && b.id !== 'mealprep' && b.id !== 'gym') b.e += x.ext; });
     R.sort((a, b) => a.s - b.s || a.e - b.e);
     const hard = R.filter(b => (b.type === 'fixed' || b.type === 'manual') && !closed(b.id));
-    let pe = 0;
-    // Черга йде за плановим порядком: вечеря, що затрималась, не опиняється після пудингу.
-    R.filter(b => !b.over && b.type === 'flex' && !closed(b.id)).sort((a, b) => a.ord - b.ord || a.s - b.s).forEach(b => {
-      const n = b.e - b.s; if (b.s < pe) { b.s = pe; b.e = pe + n; }
-      for (let z = 0; z < 4; z++) { const h = hard.find(x => x.s < b.e && x.e > b.s && x.id !== 'sleep' && !(b.group === 'am')); if (!h) break; if (b.id === 'sp-prep' || b.until0 != null) { b.e = Math.max(b.s, h.s); break; } if (h.s - b.s >= 5) { b.e = h.s; break; } b.s = h.e; b.e = h.e + n; }
-      if (b.until0 != null && b.e > b.until0 && !(S[b.id] && S[b.id].shift)) b.e = Math.max(b.s, b.until0);
-      pe = Math.max(pe, b.e);
-    });
+    const pinned = b => !!(S[b.id] && S[b.id].shift != null), byOrd = (a, b) => a.ord - b.ord || pinned(b) - pinned(a) || a.s - b.s;
+    const flex = R.filter(b => !b.over && b.type === 'flex' && !closed(b.id)), exact = flex.filter(b => b.own || (S[b.id] && S[b.id].fix));
+    // Черга йде за плановим порядком: вечеря, що затрималась, не опиняється після пудингу. Справа з обраним часом стає рівно на нього, решта її обходить.
+    const queue = (list, stops) => {
+      let pe = 0;
+      list.sort(byOrd).forEach(b => {
+        const n = b.e - b.s; if (b.s < pe) { b.s = pe; b.e = pe + n; }
+        for (let z = 0; z < 8; z++) {
+          const hit = x => x.s < b.e && x.e > b.s, h0 = b.group === 'am' ? null : hard.find(x => hit(x) && x.id !== 'sleep'), h1 = stops.find(hit), h = h0 && h1 ? (h1.s < h0.s ? h1 : h0) : h0 || h1; if (!h) break;
+          if (b.id === 'sp-prep' || b.until0 != null) { b.e = Math.max(b.s, h.s); break; } if (h.s - b.s >= 5) { b.e = h.s; break; } b.s = h.e; b.e = h.e + n;
+        }
+        if (b.until0 != null && b.e > b.until0 && !(S[b.id] && S[b.id].shift)) b.e = Math.max(b.s, b.until0);
+        pe = Math.max(pe, b.e);
+      });
+    };
+    queue(exact, []); exact.sort((a, b) => a.s - b.s); queue(flex.filter(b => !exact.includes(b)), exact);
+    // Відкладене перед північчю лишається в межах доби.
+    R.forEach(b => { if (b.type === 'flex' && b.e > 1440) { b.e = 1440; b.s = Math.min(b.s, 1435); } });
     R = R.filter(b => b.e > b.s);
     // Рутина, що затягнулась, посуває початок сну, а не ховається під ним.
     const slp = R.find(b => b.id === 'sleep'), pm = R.filter(b => b.group === 'pm' && !closed(b.id)), last = pm.length ? Math.max(...pm.map(b => b.e)) : 0;
+    // Крок, який відклали самі, не стає раніше за обраний час: якщо він не вміщається, посувається сон.
+    const late0 = Math.max(0, ...pm.filter(pinned).map(b => b.e));
+    if (slp && late0 > slp.s && late0 < 1430) { slp.s = late0; warn.push('Вечір затягнувся: сон ≈ ' + hm(late0) + '.'); }
     if (slp && last > slp.s) {
       // Година сну зберігається: кроки, що лишилися, стають коротшими. Зсув лише тоді, коли місця справді немає.
-      pm.sort((a, b) => a.s - b.s); const from = Math.min(pm[0].s, now >= 0 ? Math.max(now, pm[0].s) : pm[0].s), room = slp.s - from, need = pm.reduce((a, b) => a + b.e - b.s, 0);
-      if (room >= pm.length * 2) { let c = from, k = 0; pm.forEach(b => { k += b.e - b.s; const e = from + Math.max(c - from + 1, Math.round(room * k / need)); b.s = c; b.e = c = e; }); }
+      pm.sort((a, b) => a.s - b.s); const line = pm.slice(Math.max(0, pm.map(pinned).lastIndexOf(true))), from = line[0].s, need = line.reduce((a, b) => a + b.e - b.s, 0);
+      // Їжа чи подія посеред вечора лишається на своєму місці: кроки ділять решту часу до неї та після неї.
+      const mid = R.filter(b => b.group !== 'pm' && b.id !== 'sleep' && b.id !== 'night' && !b.over && !b.pend && !closed(b.id) && b.e > from && b.s < slp.s).sort((a, b) => a.s - b.s);
+      const room = slp.s - from - mid.reduce((a, b) => a + Math.min(b.e, slp.s) - Math.max(b.s, from), 0);
+      if (room >= line.length * 2) {
+        let c = from, k = 0, used = 0, rest = 0;
+        line.forEach(b => {
+          k += b.e - b.s; const z = Math.max(used + 1, Math.round(room * k / need)); let n = z - used + rest; used = z; rest = 0;
+          mid.forEach(h => { if (h.s <= c + 1 && h.e > c) c = h.e; }); const h = mid.find(x => x.s > c && x.s < c + n);
+          if (h) { rest = n - (h.s - c); n = h.s - c; } b.s = c; b.e = c = c + n;
+        });
+      }
       else if (last < 1430) { slp.s = last; warn.push('Вечір затягнувся: сон ≈ ' + hm(last) + '.'); }
     }
     if (lead < 30 && !ov.shortEve && !C.week.eveningShort && !pm.some(b => S[b.id])) warn.push('На вечірню рутину лише ' + dur(lead) + '. У «Підйом і сон» можна обрати скорочену.');
-    // Виконане раніше звільняє час; ланцюжок рутини переходить далі одразу.
-    R.forEach(b => { const x = S[b.id]; if (x && x.st === 'done' && x.at != null && x.at < b.e) b.e = Math.max(b.s, x.at); });
+    // Виконане раніше звільняє час; ранкова й вечірня рутина переходить далі одразу після останньої відмітки. Відкладений крок лишається на обраному часі.
+    R.forEach(b => { const x = S[b.id]; if (x && x.st === 'done' && x.at != null && x.at < b.e) { if (b.type === 'flex' && x.at < b.s) b.s = x.at; b.e = Math.max(b.s, x.at); } });
     R.sort((a, b) => a.s - b.s || a.e - b.e);
-    R.forEach((b, n) => {
-      const x = S[b.id]; if (!(b.group && x && (x.st === 'done' || x.st === 'skipped') && x.at != null)) return;
-      const q = R.slice(n + 1).find(y => y.group === b.group && !closed(y.id)); if (q && !q.keep && x.at < q.s && R.filter(y => y.group === b.group && y.s < q.s).every(y => closed(y.id))) { const n2 = q.e - q.s; q.s = x.at; if (b.group === 'post') q.e = q.s + n2; }
+    ['am', 'pm'].forEach(g => {
+      const line = R.filter(b => b.group === g).sort((a, b) => a.ord - b.ord || a.s - b.s), q = line.find(b => !closed(b.id)); if (!q || (S[q.id] && S[q.id].shift != null)) return;
+      const marks = line.slice(0, line.indexOf(q)).map(b => S[b.id]).filter(x => (x.st === 'done' || x.st === 'skipped') && x.at != null).map(x => x.at); if (!marks.length) return;
+      let from = Math.max(...marks);
+      R.forEach(b => { if (b !== q && !b.over && !b.pend && b.id !== 'sleep' && b.id !== 'night' && !closed(b.id) && b.s < q.s && b.e > from) from = b.e; });
+      if (from < q.s) q.s = from;
     });
     // Вільні проміжки
     const busy = R.filter(b => !b.pend && !(closed(b.id) && b.type !== 'x' && (S[b.id].st !== 'done'))).map(b => [b.s, b.e]).sort((a, b) => a[0] - b[0]);
@@ -639,7 +667,7 @@ function DailyEngine() {
     // Фіксовані заняття й події користувача не рухаються самі: накладання лише показується.
     const fx = R.filter(b => (b.id === 'gym' || b.id === 'spanish' || b.cat === 'custom') && !b.pend && !closed(b.id)).sort((a, b) => a.s - b.s);
     fx.forEach((b, n) => { const a = fx[n - 1]; if (a && b.s < (a.planEnd || a.e)) warn.push(b.title + ' ' + atT(b.s) + ' перетинається з «' + a.title + '» до ' + hm(a.planEnd || a.e) + '.'); });
-    Object.keys(notes).forEach(id => { if (R.some(b => b.id === id)) warn.push(notes[id]); });
+    Object.keys(notes).forEach(id => { if (R.some(b => b.id === id) && !closed(id)) warn.push(notes[id]); });
     return { key, info: i, blocks: R, lead, tpl: T, wake: w, wakeAt: wake, out: pOut, ret: pRet, home, bed, warn, work: W, asks };
   }
   // Власна подія: разова або повторювана (щодня, щотижня, у будні), з винятками й кінцевою датою.
@@ -769,8 +797,9 @@ function DailyEngine() {
       case 'confirm': d.conf = d.conf || {}; d.conf[a.arg] = true; msg = 'Підтверджено'; break;
       case 'decline': d.flags[a.arg === 'work' ? 'noWork' : 'noSpanish'] = true; msg = 'Пропущено лише сьогодні'; break;
       case 'reopen': delete S[a.arg]; msg = 'Повернуто'; break;
-      case 'snooze': { const b = resolve(db, key, now).D.blocks.find(q => q.id === a.arg); const q = x(a.arg); q.shift = (q.shift || 0) + (b && b.s < now ? now - b.s : 0) + (a.n || 10); delete q.st; msg = 'Відкладено на ' + (a.n || 10) + ' хв'; break; }
-      case 'move': { const b = resolve(db, key, now).D.blocks.find(q => q.id === a.arg), q = x(a.arg); if (b && a.to != null) { q.shift = (q.shift || 0) + (a.to - b.s); delete q.st; msg = 'Перенесено на ' + hm(a.to); } break; }
+      case 'snooze': { const b = resolve(db, key, now).D.blocks.find(q => q.id === a.arg); const q = x(a.arg); // Рахуємо від показаного часу: справу могла вже посунути попередня.
+        q.shift = b && b.raw != null ? Math.max(b.s, now) + (a.n || 10) - b.raw : (q.shift || 0) + (a.n || 10); delete q.st; delete q.fix; msg = 'Відкладено на ' + (a.n || 10) + ' хв'; break; }
+      case 'move': { const b = resolve(db, key, now).D.blocks.find(q => q.id === a.arg), q = x(a.arg); if (b && a.to != null) { q.shift = a.to - (b.raw != null ? b.raw : b.s - (q.shift || 0)); q.fix = 1; delete q.st; msg = 'Перенесено на ' + hm(a.to); } break; }
       case 'extend': { const q = x(a.arg); q.ext = (q.ext || 0) + (a.n || 30); msg = 'Продовжено'; break; }
       case 'step': { const q = x(a.arg); q.step = (q.step || 0) + 1; msg = 'Етап готовий'; break; }
       case 'leg': {
