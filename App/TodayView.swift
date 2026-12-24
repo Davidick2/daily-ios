@@ -178,7 +178,7 @@ struct NowPanel: View {
         .background {
             let shape = RoundedRectangle(cornerRadius: 30, style: .continuous)
             shape.fill(DailyPalette.surface)
-            shape.fill(LinearGradient(colors: [v.tone.color.opacity(0.24), v.tone.color.opacity(0.07)], startPoint: .topLeading, endPoint: .bottomTrailing))
+            shape.fill(v.tone.wash)
         }
     }
 

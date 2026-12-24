@@ -104,7 +104,7 @@ struct NextDishCard: View {
             .background {
                 let shape = RoundedRectangle(cornerRadius: 28, style: .continuous)
                 shape.fill(DailyPalette.surface)
-                shape.fill(LinearGradient(colors: [DailyTone.food.color.opacity(0.24), DailyTone.food.color.opacity(0.07)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                shape.fill(DailyTone.food.wash)
             }
             .contentShape(Rectangle())
         }
