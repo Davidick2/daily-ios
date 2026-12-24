@@ -10,8 +10,21 @@ final class DailyUITests: XCTestCase {
         app = XCUIApplication()
         app.launchArguments = ["--daily-visual-test", "--daily-perf"] + (reset ? ["--daily-reset"] : []) + extra
         app.launchEnvironment = ["DAILY_CLOCK": clock, "DAILY_FIXTURE": ProcessInfo.processInfo.environment["DAILY_FIXTURE"] ?? ""]
-        app.launch()
-        XCTAssertTrue(app.tabBars.buttons["Сьогодні"].waitForExistence(timeout: 90))
+        let day = ", " + String(Int(clock.dropFirst(8).prefix(2)) ?? 0) + " червня"
+        start(until: app.staticTexts.matching(NSPredicate(format: "label ENDSWITH %@", day)).firstMatch)
+    }
+    /// Щойно встановлений Daily система інколи відкриває сама, раніше за тест: тоді він працює без тестового годинника й профілю,
+    /// а відмітки лягають на справжню дату. Тому кожен запуск шукає ознаку тестового стану, а хибний повторюється.
+    private func start(until sign: XCUIElement) {
+        for n in 1...3 {
+            let before = app.state.rawValue
+            app.launch()
+            XCTAssertTrue(app.tabBars.buttons["Сьогодні"].waitForExistence(timeout: 90))
+            if sign.waitForExistence(timeout: 20) { return }
+            print("DAILY-RELAUNCH \(n), стан перед запуском \(before)")
+            app.terminate(); _ = app.wait(for: .notRunning, timeout: 30)
+        }
+        XCTFail("Daily тричі запустився без тестових параметрів")
     }
     private func tab(_ name: String) { app.tabBars.buttons[name].tap() }
     private func shot(_ name: String) {
@@ -137,11 +150,15 @@ final class DailyUITests: XCTestCase {
         XCTAssertFalse(app.buttons["Підтвердити"].waitForExistence(timeout: 2))
     }
 
+    /// Daily без профілю: кожен розділ просить імпорт, демо-розклад не видається за власний.
     func testEmptyProfileShowsImportOnly() {
-        app = XCUIApplication(); app.launchArguments = ["--daily-visual-test", "--daily-reset"]
-        app.launchEnvironment = ["DAILY_FIXTURE": "/нема/такого"]; app.launch()
-        // Попередній профіль міг лишитися у сховищі: порожній стан перевіряється лише на чистому пристрої.
-        if app.buttons["Імпортувати дані"].waitForExistence(timeout: 20) { app.buttons["Імпортувати дані"].tap(); XCTAssertTrue(text("Імпортувати файл Daily").waitForExistence(timeout: 20)) }
+        app = XCUIApplication(); app.launchArguments = ["--daily-visual-test", "--daily-empty"]
+        let ask = app.buttons["Імпортувати дані"].firstMatch
+        start(until: ask)
+        for t in ["Календар", "Розпорядок", "Статистика", "Сьогодні"] { tab(t); XCTAssertTrue(ask.waitForExistence(timeout: 20), t) }
+        shot("empty"); ask.tap()
+        XCTAssertTrue(text("Імпортувати файл Daily").waitForExistence(timeout: 20)); shot("empty-settings")
+        XCTAssertFalse(text("Підйом і сон").exists, "Без профілю редактор розкладу прихований")
     }
 
     func testTwentyTabSwitchesAndTenEdits() {
