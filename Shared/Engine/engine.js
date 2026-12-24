@@ -725,7 +725,7 @@ function DailyEngine() {
     const u = db.state.undo; if (u && u.key === key && now - u.min >= 0 && now - u.min <= 5 && v.actions.length < 3 && !v.big) v.actions.push({ id: 'undo', t: 'Скасувати', icon: 'arrow.uturn.backward' });
     // Наступна справа
     let n = R.next;
-    if (b.id === 'gym') { const ds = R.after.find(x => x.dep === 'dinner' || x.dep === 'lunch'); v.next = { t: 'Додому, душ' + (ds ? ', ' + (ds.dep === 'dinner' ? 'вечеря' : 'обід') : ''), at: hm(Math.max(now, b.planEnd)) }; }
+    if (b.id === 'gym') { const ds = R.after.find(x => x.dep === 'dinner' || x.dep === 'lunch'); v.next = { t: 'Додому, душ' + (ds ? ', ' + (ds.dep === 'dinner' ? 'вечеря' : 'обід') : ''), at: now >= b.planEnd ? '' : hm(b.planEnd) }; }
     else if (b.steps && v.step < b.steps.length - 1) v.next = { t: b.steps[v.step + 1].t, at: hm(b.steps[v.step + 1].s) };
     else if (n) v.next = { t: n.steps ? n.steps[0].t : n.title, at: hm(n.s) };
     else { const a = wakeFor(db, addDays(key, 1)); v.next = { t: 'Підйом', at: hm(a.wake) }; }

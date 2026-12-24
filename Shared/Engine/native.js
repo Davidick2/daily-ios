@@ -281,18 +281,22 @@ var N = (function () {
   function workHist(key, t) { var r = shift(key, todayKey(t)); return r && r.act ? { p: r.plan, a: r.act, s: E.m(r.s), e: E.m(r.e) } : null; }
   function record(t) { var k = todayKey(t); db.state.hist = db.state.hist || {}; recordDay(E.addDays(k, -1), t); recordDay(k, t); return J({ ok: true }); }
 
+  // День коледжу без жодної відмітки — теж день плану: інакше він зникає зі статистики.
+  function colAt(key, h) { if (h) return h.col; var i = E.dayInfo(db, key); return i.kind === 'college' && db.cfg.college.hours[i.dow] ? (i.flags.noCollege || i.flags.sick ? 'absent' : 'unknown') : null; }
+  function colOver(key, now) { var L = E.lessons(db, key); return !L || L.e <= now; }
+
   function stats(fromKey, toKey, t) {
     record(t); var H = db.state.hist || {}, keys = Object.keys(H).sort(), th = (db.cfg.app && db.cfg.app.streakPct) || 75;
     var sel = keys.filter(function (k) { return k >= fromKey && k <= toKey; }), sum = { days: sel.length, total: 0, done: 0, missed: 0 };
     var gym = { planned: 0, done: 0 }, col = { present: 0, absent: 0, unknown: 0 }, miss = {};
-    sel.forEach(function (k) { var h = H[k]; sum.total += h.t; sum.done += h.d; sum.missed += h.m; if (h.gym) { gym.planned++; if (h.gym === 'done') gym.done++; } if (h.col) col[h.col] = (col[h.col] || 0) + 1; (h.miss || []).forEach(function (x) { miss[x] = (miss[x] || 0) + 1; }); });
+    sel.forEach(function (k) { var h = H[k]; sum.total += h.t; sum.done += h.d; sum.missed += h.m; if (h.gym) { gym.planned++; if (h.gym === 'done') gym.done++; } (h.miss || []).forEach(function (x) { miss[x] = (miss[x] || 0) + 1; }); });
     var good = function (k) { return H[k] && H[k].pct >= th; }, best = 0, run = 0, prev = null;
     keys.forEach(function (k) { run = good(k) ? (prev && E.addDays(prev, 1) === k && run ? run + 1 : 1) : 0; if (!good(k)) run = 0; best = Math.max(best, run); prev = k; });
     var cur = 0, k = todayKey(t); if (!good(k)) k = E.addDays(k, -1); while (good(k)) { cur++; k = E.addDays(k, -1); }
     var top = Object.keys(miss).map(function (x) { return { t: x, n: miss[x] }; }).sort(function (a, b) { return b.n - a.n; }).slice(0, 5);
     // План — заняття, час яких уже минув, від першого дня з відмітками. Факт — лише відмітки.
     var plan = { gym: 0, spanish: 0 }, fact = { gym: 0, spanish: 0 }, first = keys[0] || toKey, nowM = E.minOf(new Date(t)), T0 = todayKey(t);
-    for (var q = fromKey < first ? first : fromKey; q <= toKey && q <= T0; q = E.addDays(q, 1)) { ['gym', 'spanish'].forEach(function (w) { var x = E.session(db, q, w), h = H[q] || {}, done = (w === 'gym' ? h.gym : h.sp) === 'done'; if (done) fact[w]++; if (done || (x && !(w === 'spanish' && unsure(q)) && (q < T0 || x.e <= nowM))) plan[w]++; }); }
+    for (var q = fromKey < first ? first : fromKey; q <= toKey && q <= T0; q = E.addDays(q, 1)) { var c = colAt(q, H[q]); if (c && !(c === 'unknown' && q === T0 && !colOver(q, nowM))) col[c]++; ['gym', 'spanish'].forEach(function (w) { var x = E.session(db, q, w), h = H[q] || {}, done = (w === 'gym' ? h.gym : h.sp) === 'done'; if (done) fact[w]++; if (done || (x && !(w === 'spanish' && unsure(q)) && (q < T0 || x.e <= nowM))) plan[w]++; }); }
     return J({ plan: plan, fact: fact, from: fromKey, to: toKey, days: sum.days, total: sum.total, done: sum.done, missed: sum.missed, pct: sum.total ? Math.round(sum.done * 100 / sum.total) : 0,
       streak: cur, best: best, threshold: th, gym: gym, college: col, top: top, series: sel.map(function (k) { return { key: k, pct: H[k].pct, d: H[k].d, t: H[k].t }; }) });
   }
