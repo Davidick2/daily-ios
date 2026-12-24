@@ -52,6 +52,14 @@ enum DailyTone: String, CaseIterable {
         let base = ui
         return Color(uiColor: UIColor { t in base.resolvedColor(with: t).withAlphaComponent(t.userInterfaceStyle == .dark ? 0.18 : 0.12) })
     }
+    /// Тло головної картки й віджета: від кольору вгорі до майже чистої поверхні. На світлому тлі слабше, щоб кольоровий підпис мав контраст від 4,5:1.
+    var wash: LinearGradient {
+        let base = ui
+        func shade(_ light: CGFloat, _ dark: CGFloat) -> Color { Color(uiColor: UIColor { t in base.resolvedColor(with: t).withAlphaComponent(t.userInterfaceStyle == .dark ? dark : light) }) }
+        return LinearGradient(colors: [shade(0.15, 0.24), shade(0.05, 0.07)], startPoint: .topLeading, endPoint: .bottomTrailing)
+    }
+    /// Другорядний текст у віджеті: темніший за системний.
+    static let quiet = Color.primary.opacity(0.68)
     /// Текст і значок на суцільному кольорі.
     var on: Color { Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(rgb: 0x10151A) : .white }) }
 }

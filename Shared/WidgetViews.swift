@@ -13,7 +13,7 @@ struct WidgetBackdrop: View {
             Color(.systemBackground)
             if let v {
                 let tone = WidgetFocus(v).tone
-                LinearGradient(colors: [tone.color.opacity(0.22), tone.color.opacity(0.05)], startPoint: .topLeading, endPoint: .bottomTrailing)
+                tone.wash
             }
         }
     }
@@ -100,7 +100,7 @@ struct SmallView: View {
             Text(f.title).font(.system(size: 17, weight: .bold)).lineLimit(2).minimumScaleFactor(0.8).padding(.top, 4)
             Spacer(minLength: 2)
             if let end = f.end, end > v.date0 { WidgetDigits(from: v.date0, end: end, size: 28) }
-            Text(f.short).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
+            Text(f.short).font(.system(size: 12)).foregroundStyle(DailyTone.quiet).lineLimit(1)
             Spacer(minLength: 2)
             if let n = v.next, !v.leaveSoon {
                 Text((n.at.isEmpty ? "" : n.at + " ") + n.t).font(.system(size: 12, weight: .medium)).lineLimit(2).minimumScaleFactor(0.9)
@@ -136,7 +136,7 @@ struct MediumView: View {
             WidgetHead(f: f)
             Text(f.title).font(.system(size: 17, weight: .bold)).lineLimit(lines).minimumScaleFactor(0.85).padding(.top, 3)
             if let end = f.end, end > v.date0 { WidgetDigits(from: v.date0, end: end, size: 28).padding(.top, 1) }
-            Text(f.caption).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(lines).minimumScaleFactor(0.85)
+            Text(f.caption).font(.system(size: 12)).foregroundStyle(DailyTone.quiet).lineLimit(lines).minimumScaleFactor(0.85)
             Spacer(minLength: 4)
             if button { WidgetActionButton(v: v) }
         }
@@ -144,7 +144,7 @@ struct MediumView: View {
 
     private var right: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(DailyFormat.weekday(v.date0).capitalized + ", " + DailyFormat.shortDay(v.date0)).font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary).lineLimit(1)
+            Text(DailyFormat.weekday(v.date0).capitalized + ", " + DailyFormat.shortDay(v.date0)).font(.system(size: 12, weight: .semibold)).foregroundStyle(DailyTone.quiet).lineLimit(1)
             ForEach(Array(v.up.prefix(next).enumerated()), id: \.offset) { _, b in
                 Link(destination: blockURL(b.id)) {
                     HStack(alignment: .firstTextBaseline, spacing: 7) {
@@ -154,7 +154,7 @@ struct MediumView: View {
                     .foregroundStyle(Color.primary)
                 }
             }
-            if v.up.isEmpty { Text(v.next.map { $0.at + " " + $0.t } ?? "На сьогодні все").font(.system(size: 13)).foregroundStyle(.secondary) }
+            if v.up.isEmpty { Text(v.next.map { $0.at + " " + $0.t } ?? "На сьогодні все").font(.system(size: 13)).foregroundStyle(DailyTone.quiet) }
             Spacer(minLength: 0)
         }
     }
@@ -169,12 +169,12 @@ struct LargeView: View {
             HStack {
                 WidgetHead(f: f)
                 Spacer()
-                Text(DailyFormat.weekday(v.date0).capitalized + ", " + DailyFormat.shortDay(v.date0)).font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)
+                Text(DailyFormat.weekday(v.date0).capitalized + ", " + DailyFormat.shortDay(v.date0)).font(.system(size: 12, weight: .semibold)).foregroundStyle(DailyTone.quiet)
             }
             Text(f.title).font(.system(size: 20, weight: .bold)).lineLimit(2)
             VStack(alignment: .leading, spacing: 0) {
                 if let end = f.end, end > v.date0 { WidgetDigits(from: v.date0, end: end, size: 34) }
-                Text(f.caption).font(.system(size: 13)).foregroundStyle(.secondary).lineLimit(1)
+                Text(f.caption).font(.system(size: 13)).foregroundStyle(DailyTone.quiet).lineLimit(1)
             }
             if button { WidgetActionButton(v: v) }
             Divider()
@@ -196,10 +196,10 @@ struct LargeView: View {
                             .buttonStyle(.plain).accessibilityLabel("Виконано: " + b.title)
                         }
                     }
-                    .frame(height: 36)
+                    .frame(height: 34)
                 }
             }
-            if v.up.isEmpty { Text("Далі на сьогодні нічого").font(.system(size: 14)).foregroundStyle(.secondary) }
+            if v.up.isEmpty { Text("Далі на сьогодні нічого").font(.system(size: 14)).foregroundStyle(DailyTone.quiet) }
             Spacer(minLength: 0)
         }
         .fontDesign(.rounded)
