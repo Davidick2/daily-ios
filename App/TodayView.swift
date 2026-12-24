@@ -23,6 +23,7 @@ struct TodayView: View {
                         NowPanel(v: v, checklist: checklist(v, d), dish: firstDish(v, d), open: { open(v.id, d) }, cook: { dish = $0 })
                         if let leave = v.leave, v.cdMs == 0 || v.countdown != leave { LeaveRow(text: v.leaveT, at: leave) }
                     }
+                    if let end = SigningTerm.soon(model.now) { Card { SigningNotice(end: end) } }
                     ForEach(model.engine.asks(days: 2).prefix(3)) { AskCard(a: $0) }
                     ForEach(d?.edit.diffs ?? []) { DiffCard(key: key, diff: $0) }
                     if let w = model.engine.work(), w.active { WorkSummaryCard(w: w) }
@@ -316,6 +317,21 @@ struct WarnRow: View {
     var body: some View {
         Label(text, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(DailyPalette.quiet)
             .padding(.horizontal, 4).frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// Останні дві доби підпису: що зробити, щоб Daily і далі відкривався.
+struct SigningNotice: View {
+    let end: Date
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            IconTile(symbol: "arrow.triangle.2.circlepath", tone: .food, size: 40)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(SigningTerm.title(end)).font(.headline)
+                Text(SigningTerm.advice).font(.subheadline).foregroundStyle(DailyPalette.quiet)
+            }
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 

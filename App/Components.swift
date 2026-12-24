@@ -17,9 +17,12 @@ enum DailyPalette {
     static let surface = Color(.secondarySystemGroupedBackground)
     static let back = Color(.systemGroupedBackground)
     static let soft = accent.opacity(0.13)
-    static let line = Color.primary.opacity(0.10)
-    /// Другорядний текст: темніший за системний, контраст від 4,5:1 на обох площинах.
-    static let quiet = Color.primary.opacity(0.64)
+    static let line = ink(0.10, 0.45)
+    /// Другорядний текст: темніший за системний, контраст від 4,5:1 на обох площинах. З «Підвищеним контрастом» — майже як основний.
+    static let quiet = ink(0.64, 0.9)
+    private static func ink(_ normal: CGFloat, _ strong: CGFloat) -> Color {
+        Color(uiColor: UIColor { t in UIColor.label.resolvedColor(with: t).withAlphaComponent(t.accessibilityContrast == .high ? strong : normal) })
+    }
 }
 
 enum DailySpace {

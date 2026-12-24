@@ -9,6 +9,7 @@ struct SettingsScreen: View {
         let _ = model.tick
         NavigationStack {
             Form {
+                if let end = SigningTerm.soon(model.now) { Section { SigningNotice(end: end).padding(.vertical, 4) } }
                 if model.engine.hasPersonalData {
                     if let m = model.engine.mode() { Section { ModeSummary(m: m) } }
                     Section("Розклад") {
@@ -35,7 +36,7 @@ struct SettingsScreen: View {
                     NavigationLink { DataScreen() } label: { RowLabel(title: "Дані та копії", symbol: "externaldrive", tone: .road) }
                     NavigationLink { DiagnosticsScreen() } label: { RowLabel(title: "Діагностика", symbol: "stethoscope", note: model.engine.loadNote, tone: .free) }
                 } footer: {
-                    Text("Daily \(DailyShared.version) (\(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "")). Працює без інтернету, без аналітики й реклами.")
+                    Text(about)
                 }
             }
             .navigationTitle("Налаштування")
@@ -43,6 +44,11 @@ struct SettingsScreen: View {
         }
     }
 
+    private var about: String {
+        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
+        let term = SigningTerm.end.map { "Підпис діє до \(SigningTerm.text($0)). " } ?? ""
+        return "Daily \(DailyShared.version) (\(build)). \(term)Працює без інтернету, без аналітики й реклами."
+    }
     private var sleepNote: String { model.engine.sleep(model.todayKey).map { "Сьогодні сон о \($0.bed), завтра підйом о \($0.nextWake)" } ?? "" }
     private var rangeNote: String {
         guard let r = model.engine.ranges().first(where: { $0.to >= model.todayKey }) else { return "" }
@@ -150,6 +156,11 @@ struct DiagnosticsScreen: View {
 struct SigningDiagnosticsView: View {
     var body: some View {
         List {
+            if let end = SigningTerm.end {
+                Section { ValueRow(title: "Підпис діє до", value: SigningTerm.text(end)) } footer: {
+                    Text("З безкоштовним Apple ID підпис діє 7 днів, потім iOS не відкриває Daily, доки його не оновлено. Нагадування прийдуть за два дні й за день до кінця. Дані при оновленні залишаються.")
+                }
+            }
             Section {
                 Label(DailyShared.isShared ? "Спільне сховище доступне" : "Спільне сховище недоступне", systemImage: DailyShared.isShared ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
                     .foregroundStyle(DailyShared.isShared ? DailyPalette.accent : .orange)
