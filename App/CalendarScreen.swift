@@ -58,7 +58,7 @@ struct CalendarScreen: View {
         case .month: return type.isAccessibilitySize ? String(DailyFormat.monthYear(anchor).split(separator: " ").first ?? "") : DailyFormat.monthYear(anchor)
         case .week:
             let start = cal.dateInterval(of: .weekOfYear, for: anchor)?.start ?? anchor
-            return DailyFormat.shortDay(start) + " – " + DailyFormat.shortDay(cal.date(byAdding: .day, value: 6, to: start) ?? start)
+            return DailyFormat.span(start, cal.date(byAdding: .day, value: 6, to: start) ?? start)
         case .day: return DailyFormat.dayMonth(DailyFormat.date(selected))
         }
     }

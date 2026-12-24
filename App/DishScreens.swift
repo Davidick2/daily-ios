@@ -243,7 +243,7 @@ struct DishView: View {
                     HStack(alignment: .top, spacing: 14) {
                         Text("\(i + 1)").font(.headline.monospacedDigit()).foregroundStyle(DailyTone.food.on).frame(width: 32, height: 32).background(DailyTone.food.color, in: Circle())
                         VStack(alignment: .leading, spacing: 6) {
-                            Text(s).fixedSize(horizontal: false, vertical: true)
+                            Text(DailyFormat.glue(s)).fixedSize(horizontal: false, vertical: true)
                             if d.timer(i) > 0 { Label(CookLength.text(d.timer(i)), systemImage: "timer").font(.footnote.weight(.semibold).monospacedDigit()).foregroundStyle(DailyTone.food.color) }
                         }
                         .padding(.top, 4)
@@ -308,11 +308,18 @@ struct MacroCard: View {
                 if type.isAccessibilitySize {
                     VStack(alignment: .leading, spacing: 6) { ForEach(parts, id: \.0) { macro($0) } }
                 } else {
-                    HStack(spacing: 8) { ForEach(parts, id: \.0) { p in macro(p); if p.0 != "Вуглеводи" { Spacer(minLength: 0) } } }
+                    HStack(alignment: .top, spacing: 8) { ForEach(parts, id: \.0) { column($0).frame(maxWidth: .infinity, alignment: .leading) } }
                 }
             }
         }
         .accessibilityElement(children: .combine)
+    }
+    private func column(_ p: (String, Double, DailyTone)) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 6) { Circle().fill(p.2.color).frame(width: 9, height: 9); Text(p.0).font(.footnote).foregroundStyle(DailyPalette.quiet) }
+            Text(MacroCard.fmt(p.1) + " г").font(.headline).monospacedDigit()
+        }
+        .lineLimit(1).minimumScaleFactor(0.8)
     }
     private func macro(_ p: (String, Double, DailyTone)) -> some View {
         HStack(spacing: 6) {
@@ -340,13 +347,16 @@ struct MealsView: View {
         let current = DailyFormat.calendar.component(.weekday, from: DailyFormat.date(today)) - 1
         let date = DailyFormat.calendar.date(byAdding: .day, value: (dow - current + 7) % 7, to: DailyFormat.date(today)) ?? DailyClock.now
         let scheduled = model.engine.day(DailyFormat.key(date))?.blocks ?? []
+        // Розклад може посунути їжу: порядок на екрані — за справжнім часом.
+        let menu = (m?.menu ?? []).map { meal in (meal: meal, actual: scheduled.first { $0.id == "meal-" + meal.id }) }
+            .sorted { ($0.actual.map { Int($0.s) } ?? DailyFormat.minutes($0.meal.t)) < ($1.actual.map { Int($0.s) } ?? DailyFormat.minutes($1.meal.t)) }
         ScrollView {
             VStack(alignment: .leading, spacing: DailySpace.gap) {
                 ChoiceChips(items: week, pick: $dow, tone: .food)
                 Text(DailyFormat.title(date)).font(.title2.weight(.bold)).accessibilityAddTraits(.isHeader)
                 if let t = m?.total, t.count >= 4, t[0] > 0 { MacroCard(k: t, note: "За день, за раціоном") }
-                ForEach(m?.menu ?? []) { meal in
-                    MealCard(meal: meal, actual: scheduled.first { $0.id == "meal-" + meal.id }, dishes: meal.dishes.compactMap { id in dishes.first { $0.id == id } })
+                ForEach(menu, id: \.meal.id) { meal, actual in
+                    MealCard(meal: meal, actual: actual, dishes: meal.dishes.compactMap { id in dishes.first { $0.id == id } })
                 }
                 if let n = m?.note, !n.isEmpty { Text(n).font(.footnote).foregroundStyle(DailyPalette.quiet).padding(.horizontal, 4) }
                 TileGrid {

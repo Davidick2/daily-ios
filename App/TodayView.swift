@@ -282,7 +282,7 @@ struct NowPanel: View {
             Text("Далі").foregroundStyle(quiet)
             Text(n.t).fontWeight(.semibold).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 8)
-            Text(n.at).fontWeight(.semibold).monospacedDigit()
+            if !n.at.isEmpty { Text(n.at).fontWeight(.semibold).monospacedDigit() }
         }
         .font(.subheadline)
         .padding(.top, 12)

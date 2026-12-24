@@ -514,7 +514,7 @@ struct TransportView: View {
             if let w = d?.warn, !w.isEmpty { Section { ForEach(w, id: \.self) { Label($0, systemImage: "exclamationmark.triangle").font(.footnote) } } }
             Section {
                 let checked = model.engine.string("transport.checked")
-                Text("Розклад збережено в застосунку" + (checked.isEmpty ? "" : ", перевірено " + checked) + ". Daily не отримує дані про затримки й не працює з мережею.")
+                Text("Розклад збережено в застосунку" + (checked.isEmpty ? "" : ", перевірено " + DailyFormat.fullDate(checked)) + ". Daily не отримує дані про затримки й не працює з мережею.")
                     .font(.footnote).foregroundStyle(DailyPalette.quiet)
                 NavigationLink("Час удома після коледжу") { HomeByEditor() }
                 NavigationLink("Виправити час виходу") { LeaveFixEditor() }
@@ -548,6 +548,31 @@ struct HomeByEditor: View {
     }
 }
 
+/// Канікули або практика мають власні години: показуємо найближчі сім днів, перш ніж звичайний тиждень.
+private struct ActiveSessions: View {
+    @EnvironmentObject var model: AppModel
+    let kind: String
+    let mode: VMode
+    var body: some View {
+        let days = (0..<7).map { shiftKey(model.todayKey, $0) }.filter { mode.to.isEmpty || $0 <= mode.to }
+        let rows = days.compactMap { k -> (key: String, time: String)? in
+            guard let e = model.engine.day(k)?.edit, case let p = kind == "gym" ? e.gym : e.spanish, p.count >= 2 else { return nil }
+            return (k, p[0] + "–" + p[1])
+        }
+        Section {
+            if rows.isEmpty { Text(kind == "gym" ? "Найближчими днями тренувань немає." : "Найближчими днями уроків немає.").foregroundStyle(DailyPalette.quiet) }
+            ForEach(rows, id: \.key) { r in
+                LabeledContent(DailyFormat.title(DailyFormat.date(r.key))) { Text(r.time).fontWeight(.semibold).foregroundStyle(Color.primary).monospacedDigit() }
+            }
+            if mode.kind == "vacation" {
+                NavigationLink("Змінити розклад канікул") { RangesScreen() }
+            } else {
+                NavigationLink("Змінити розклад практики") { WorkView() }
+            }
+        } header: { Text("Зараз: " + mode.name) } footer: { Text("Діє сам, " + DailyModeText.range(mode.from, mode.to) + ".") }
+    }
+}
+
 /// Тренування та іспанська: дні, час, назва. Без вправ і таймерів.
 struct SessionsView: View {
     @EnvironmentObject var model: AppModel
@@ -557,6 +582,7 @@ struct SessionsView: View {
         let _ = model.tick
         let s = model.engine.value(kind + ".sessions") as? [String: [String]] ?? [:]
         Form {
+            if let m = model.engine.mode(), m.kind == "vacation" || m.kind == "work" { ActiveSessions(kind: kind, mode: m) }
             Section {
                 ForEach([1, 2, 3, 4, 5, 6, 0], id: \.self) { d in
                     let k = String(d), v = s[k]
@@ -576,7 +602,7 @@ struct SessionsView: View {
                         }
                     }
                 }
-            } footer: {
+            } header: { Text("Звичайний тиждень") } footer: {
                 Text(kind == "gym" ? "Це звичайний тиждень. Канікули й практика мають власний час. Підходи й вага лишаються у Strong." : "Це звичайний тиждень. Канікули мають власний час уроку.")
             }
             Section {

@@ -241,7 +241,7 @@ private struct CookPage: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 Text("\(index + 1)").font(.system(size: 64, weight: .heavy, design: .rounded)).foregroundStyle(DailyTone.food.color).accessibilityHidden(true)
-                Text(text).font(.title2.weight(.semibold)).lineSpacing(5).fixedSize(horizontal: false, vertical: true)
+                Text(DailyFormat.glue(text)).font(.title2.weight(.semibold)).lineSpacing(5).fixedSize(horizontal: false, vertical: true)
                 if let t = store.running(index) { clock(t) }
                 else if seconds > 0 {
                     Button { store.start(index, seconds: seconds, text: text) } label: { Label("Таймер " + CookLength.text(seconds), systemImage: "timer") }
@@ -256,7 +256,7 @@ private struct CookPage: View {
             if let next {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Потім").font(.subheadline.weight(.bold)).foregroundStyle(DailyTone.food.color)
-                    Text(next).font(.body).foregroundStyle(DailyPalette.quiet).fixedSize(horizontal: false, vertical: true)
+                    Text(DailyFormat.glue(next)).font(.body).foregroundStyle(DailyPalette.quiet).fixedSize(horizontal: false, vertical: true)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 24 + DailySpace.edge).padding(.top, 14)
