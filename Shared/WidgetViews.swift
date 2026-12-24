@@ -59,7 +59,7 @@ struct WidgetActionButton: View {
         if let a = v.mainAction {
             Button(intent: BlockActionIntent(action: a.id, arg: a.arg, minutes: a.n, expectedDay: v.key)) {
                 ViewThatFits(in: .horizontal) {
-                    Label(a.t, systemImage: DailySymbols.safe(a.icon)).lineLimit(1)
+                    HStack(spacing: 6) { Image(systemName: DailySymbols.safe(a.icon)); Text(a.t).lineLimit(1) }
                     Text(a.t).lineLimit(1).minimumScaleFactor(0.75)
                 }
                     .font(.system(size: 14, weight: .bold, design: .rounded))
@@ -142,14 +142,23 @@ struct MediumView: View {
         }
     }
 
+    /// Довгі назви переносяться, доки вистачає висоти: спершу в усіх справ, потім лише в найближчої.
     private var right: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        ViewThatFits(in: .vertical) {
+            rightColumn(wrapped: next)
+            rightColumn(wrapped: 1)
+            rightColumn(wrapped: 0)
+        }
+    }
+
+    private func rightColumn(wrapped: Int) -> some View {
+        VStack(alignment: .leading, spacing: next > 2 ? 6 : 8) {
             Text(DailyFormat.weekday(v.date0).capitalized + ", " + DailyFormat.shortDay(v.date0)).font(.system(size: 12, weight: .semibold)).foregroundStyle(DailyTone.quiet).lineLimit(1)
-            ForEach(Array(v.up.prefix(next).enumerated()), id: \.offset) { _, b in
+            ForEach(Array(v.up.prefix(next).enumerated()), id: \.offset) { i, b in
                 Link(destination: blockURL(b.id)) {
                     HStack(alignment: .firstTextBaseline, spacing: 7) {
                         Text(DailyFormat.hmMin(Int(b.s))).font(.system(size: 13, weight: .bold).monospacedDigit()).foregroundStyle(b.tone.color)
-                        Text(b.title).font(.system(size: 13)).lineLimit(next > 2 ? 1 : 2).multilineTextAlignment(.leading)
+                        Text(b.title).font(.system(size: 13)).lineLimit(i < wrapped ? 2 : 1).multilineTextAlignment(.leading)
                     }
                     .foregroundStyle(Color.primary)
                 }
