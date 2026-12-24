@@ -232,6 +232,10 @@ final class DailyTests: XCTestCase {
         XCTAssertEqual((file?["ExpirationDate"] as? Date)?.timeIntervalSince1970 ?? 0, end.timeIntervalSince1970, accuracy: 1)
         XCTAssertNotNil(file?["Entitlements"] as? [String: Any])
         XCTAssertNil(SigningInfo.profile(in: Data("не профіль".utf8)))
+        let next = end.addingTimeInterval(86_400), before = end.addingTimeInterval(-86_400)
+        XCTAssertEqual(SigningTerm.known([next, nil, end], launch: before), end, "Діє раніша з двох дат")
+        XCTAssertNil(SigningTerm.known([end], launch: next), "Daily відкрився пізніше, отже дата застаріла")
+        XCTAssertNil(SigningTerm.known([nil, nil], launch: before))
     }
     func testSigningRemindersComeInDaytime() {
         func at(_ key: String, _ hm: String) -> Date { DailyFormat.date(key, minute: DailyFormat.minutes(hm)) }
