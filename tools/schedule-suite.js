@@ -25,6 +25,9 @@ function runDailySuite(N, text, expect) {
   expect(view.id === 'gym' && view.actions.some(a => a.id === 'finish'), 'gym widget action');
   expect(view.up.length > 0 && view.nextMs > view.at, 'widget next');
   expect(parse(N.view(date(gymDay,'18:10'))).id === 'gym', 'late gym remains active');
+  const onPlan = parse(N.view(date(gymDay, '17:15'))), overdue = parse(N.view(date(gymDay, '18:10')));
+  expect(/^\d\d:\d\d$/.test(onPlan.next.at) && onPlan.note === '', 'next step has its time while the plan runs');
+  expect(overdue.next.at === '' && overdue.next.t.startsWith('Додому') && overdue.note === 'план минув', 'an overdue plan shows no stale time');
   const timeline = parse(N.timeline(date(gymDay, '05:00'), 90));
   expect(timeline.length > 15 && timeline.every((v,i) => !i || timeline[i-1].at < v.at), 'ordered timeline');
   expect(timeline.some(v => v.key === '2026-12-17'), 'midnight');
@@ -34,6 +37,9 @@ function runDailySuite(N, text, expect) {
   expect(parse(N.init(text, backup)).ok && day(gymDay,'17:21').blocks.find(b => b.id === 'gym')?.st === 'done', 'persist');
   const stats = parse(N.stats('2026-12-01','2026-12-31',date(gymDay,'17:21')));
   expect(stats.days === 1 && stats.gym.done === 1 && stats.done === 1, 'explicit statistics');
+  const colDays = c => c.present + c.absent + c.unknown, oneDay = N.stats(gymDay, gymDay, date(gymDay, '17:21')), threeDays = parse(N.stats('2026-12-01', '2026-12-31', date('2026-12-18', '23:00'))).college;
+  const studied = ['2026-12-16', '2026-12-17', '2026-12-18'].filter(k => day(k).info.college).length;
+  expect(studied > 1 && colDays(threeDays) === studied && colDays(parse(oneDay).college) === (day(gymDay).info.college ? 1 : 0), 'college days without marks stay in the plan');
   expect(parse(N.saveEvent('{"name":"Зустріч","date":"2026-12-15","s":"16:00","e":"16:30","rep":"weekly"}')).ok, 'event');
   expect(day('2026-12-22').blocks.some(b => b.title === 'Зустріч'), 'weekly recurrence');
   N.deleteEvent(parse(N.events())[0].id,'2026-12-22');
