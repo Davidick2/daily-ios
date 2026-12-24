@@ -75,11 +75,14 @@ struct RoutineScreen: View {
         let x = model.engine.shop()?.items ?? []
         return x.isEmpty ? "Список порожній" : "Куплено або є вдома: \(x.filter { $0.bought || $0.have }.count) з \(x.count)"
     }
+    /// Дні, які діють зараз: у канікули — з їхнього шаблону, а не зі звичайного тижня.
     private var choreNote: String {
-        ["shopping", "mealprep"].compactMap { c -> String? in
-            guard model.engine.value("chores." + c) != nil else { return nil }
-            return (c == "shopping" ? "Закупи " : "заготовки ") + ["нд", "пн", "вт", "ср", "чт", "пт", "сб"][model.engine.int("chores." + c + ".day") % 7]
-        }.joined(separator: ", ")
+        let e = model.engine, days = ["нд", "пн", "вт", "ср", "чт", "пт", "сб"]
+        var list: [(id: String, day: Int)] = ["shopping", "mealprep"].filter { e.value("chores." + $0) != nil }.map { (id: $0, day: e.int("chores." + $0 + ".day")) }.filter { (0...6).contains($0.day) }
+        if let m = e.mode(), m.kind == "vacation", let p = e.rangePlan(m.from) { list = p.chores.filter(\.on).map { (id: $0.id, day: $0.day) } }
+        if list.isEmpty { return "Зараз немає" }
+        let text = list.map { ($0.id == "shopping" ? "закупи " : "заготовки ") + days[$0.day % 7] }.joined(separator: ", ")
+        return text.prefix(1).uppercased() + text.dropFirst()
     }
     private func session(_ kind: String, _ today: [String]?) -> String { (today?.count ?? 0) >= 2 ? "Сьогодні \(today![0])–\(today![1])" : "Сьогодні немає" }
 }
@@ -549,23 +552,43 @@ struct HomeByEditor: View {
 }
 
 /// Канікули або практика мають власні години: показуємо найближчі сім днів, перш ніж звичайний тиждень.
-private struct ActiveSessions: View {
+/// kind: gym, spanish або chores (закупи й заготовки).
+struct ActiveSessions: View {
     @EnvironmentObject var model: AppModel
     let kind: String
     let mode: VMode
-    var body: some View {
-        let days = (0..<7).map { shiftKey(model.todayKey, $0) }.filter { mode.to.isEmpty || $0 <= mode.to }
-        let rows = days.compactMap { k -> (key: String, time: String)? in
-            guard let e = model.engine.day(k)?.edit, case let p = kind == "gym" ? e.gym : e.spanish, p.count >= 2 else { return nil }
-            return (k, p[0] + "–" + p[1])
+
+    private struct Row: Identifiable { let id: String; let day: String; let note: String; let time: String }
+    /// Рядки беруться з готових днів, тому збігаються з «Календарем», віджетом і нагадуваннями.
+    private var rows: [Row] {
+        let ids = kind == "chores" ? ["shopping", "mealprep"] : [kind]
+        var out: [Row] = []
+        for n in 0..<7 {
+            let key = shiftKey(model.todayKey, n)
+            if !mode.to.isEmpty && key > mode.to { break }
+            for b in model.engine.day(key)?.blocks ?? [] where ids.contains(b.id) && b.st != "cancelled" && b.st != "skipped" {
+                let end = b.isDone || b.planEnd <= 0 ? b.e : b.planEnd
+                out.append(Row(id: key + b.id, day: DailyFormat.title(DailyFormat.date(key)), note: kind == "spanish" ? "" : b.title,
+                               time: DailyFormat.hmMin(Int(b.s)) + "–" + DailyFormat.hmMin(Int(end))))
+            }
         }
+        return out
+    }
+
+    var body: some View {
+        let list = rows
         Section {
-            if rows.isEmpty { Text(kind == "gym" ? "Найближчими днями тренувань немає." : "Найближчими днями уроків немає.").foregroundStyle(DailyPalette.quiet) }
-            ForEach(rows, id: \.key) { r in
-                LabeledContent(DailyFormat.title(DailyFormat.date(r.key))) { Text(r.time).fontWeight(.semibold).foregroundStyle(Color.primary).monospacedDigit() }
+            if list.isEmpty { Text(kind == "gym" ? "Найближчими днями тренувань немає." : kind == "spanish" ? "Найближчими днями уроків немає." : "Найближчими днями закупів і заготовок немає.").foregroundStyle(DailyPalette.quiet) }
+            ForEach(list) { r in
+                LabeledContent {
+                    Text(r.time).fontWeight(.semibold).foregroundStyle(Color.primary).monospacedDigit()
+                } label: {
+                    Text(r.day)
+                    if !r.note.isEmpty { Text(r.note).font(.footnote).foregroundStyle(DailyPalette.quiet) }
+                }
             }
             if mode.kind == "vacation" {
-                NavigationLink("Змінити розклад канікул") { RangesScreen() }
+                NavigationLink("Змінити для цих канікул") { PeriodScreen(from: mode.from) }
             } else {
                 NavigationLink("Змінити розклад практики") { WorkView() }
             }
@@ -596,7 +619,7 @@ struct SessionsView: View {
                             }
                             DatePicker("Кінець", selection: timeBinding({ v[1] }, { model.set(kind + ".sessions." + k + ".1", $0) }), displayedComponents: .hourAndMinute)
                             if kind == "gym" {
-                                TextField("Назва", text: Binding(get: { v.count > 2 ? v[2] : "" }, set: { model.set(kind + ".sessions." + k + ".2", $0) }))
+                                LabeledContent("Назва") { NameField(name: v.count > 2 ? v[2] : "") { if model.engine.value(kind + ".sessions." + k) is [String] { model.set(kind + ".sessions." + k + ".2", $0) } } }
                                 Text("Тривалість " + DailyFormat.dur(DailyFormat.minutes(v[1]) - DailyFormat.minutes(v[0]))).font(.caption).foregroundStyle(DailyPalette.quiet)
                             }
                         }
@@ -608,7 +631,7 @@ struct SessionsView: View {
             Section {
                 Toggle("Також у канікули та вихідні", isOn: Binding(get: { model.engine.bool(kind + ".onOffDays") }, set: { model.set(kind + ".onOffDays", $0) }))
                 if kind == "gym" {
-                    TextField("Зал", text: Binding(get: { model.engine.string("gym.place") }, set: { model.set("gym.place", $0) }))
+                    LabeledContent("Зал") { NameField(name: model.engine.string("gym.place"), hint: "Де тренуєшся") { model.set("gym.place", $0) } }
                 }
                 Button("Речі з собою") { showItems = true }
             }

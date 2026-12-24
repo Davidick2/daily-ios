@@ -387,20 +387,22 @@ struct LeaveFixEditor: View {
     }
 }
 
-/// День і час закупів та заготовок на тиждень.
+/// Закупи й заготовки: спершу найближчі дати, якщо діє шаблон канікул, далі звичайний тиждень.
 struct ChoresEditor: View {
     @EnvironmentObject var model: AppModel
     var body: some View {
         let _ = model.tick
+        let mode = model.engine.mode(), own = mode?.kind == "vacation" && model.engine.rangePlan(mode?.from ?? "") != nil
         Form {
-            chore("Закупи", "chores.shopping")
-            chore("Заготовки", "chores.mealprep")
+            if own, let mode { ActiveSessions(kind: "chores", mode: mode) }
+            chore("Закупи", "chores.shopping", own)
+            chore("Заготовки", "chores.mealprep", own)
         }
         .navigationTitle("Закупи й заготовки")
     }
-    @ViewBuilder private func chore(_ title: String, _ base: String) -> some View {
+    @ViewBuilder private func chore(_ title: String, _ base: String, _ own: Bool) -> some View {
         if model.engine.value(base) != nil {
-            Section(title) {
+            Section(own ? title + " · звичайний тиждень" : title) {
                 Picker("День", selection: Binding(get: { model.engine.int(base + ".day") }, set: { model.set(base + ".day", $0) })) {
                     ForEach([1, 2, 3, 4, 5, 6, 0], id: \.self) { Text(weekdayNames[$0]).tag($0) }
                 }

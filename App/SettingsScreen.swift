@@ -104,7 +104,13 @@ struct DataScreen: View {
                 NavigationLink { SnapshotsView() } label: { RowLabel(title: "Автоматичні копії", symbol: "clock.arrow.circlepath", tone: .free) }
             } footer: { Text("Перед імпортом Daily сам робить копію. Оновлення розкладу зберігає відмітки, фото, покупки й твої зміни.") }
             let unconfirmed = model.engine.unconfirmed()
-            if !unconfirmed.isEmpty { Section("Потребує підтвердження") { ForEach(unconfirmed, id: \.self) { Text($0).font(.footnote) } } }
+            if !unconfirmed.isEmpty {
+                Section {
+                    ForEach(unconfirmed, id: \.self) { x in
+                        Text(x).font(.footnote).swipeActions { Button("Уточнено") { model.finish(model.engine.set("unconfirmed", unconfirmed.filter { $0 != x }), "Прибрано зі списку") }.tint(DailyPalette.accent) }
+                    }
+                } header: { Text("Потребує підтвердження") } footer: { Text("Коли питання вирішено, потягни рядок ліворуч. На розклад це не впливає.") }
+            }
             Section { Button("Скинути всі дані", role: .destructive) { confirmReset = true } } footer: { Text("Відмітки, історія й твої зміни зникнуть. Імпортований розклад залишиться.") }
         }
         .navigationTitle("Дані та копії").navigationBarTitleDisplayMode(.inline)
@@ -222,7 +228,8 @@ struct WidgetSettings: View {
         Form {
             if let v = model.engine.now() {
                 Section("Середній віджет зараз") {
-                    WidgetPreview(size: CGSize(width: 338, height: 158), v: v) { MediumView(v: v, next: min(3, max(2, model.engine.int("app.widgetNext"))), button: model.engine.bool("app.widgetButton")) }
+                    // Справжні розміри середнього віджета: iPhone 17, більші та компактні моделі.
+                    ViewThatFits(in: .horizontal) { medium(v, 364, 170); medium(v, 338, 158); medium(v, 329, 155) }
                         .frame(maxWidth: .infinity).listRowBackground(Color.clear).listRowInsets(EdgeInsets())
                 }
             }
@@ -238,6 +245,9 @@ struct WidgetSettings: View {
             Section { Button("Оновити віджети зараз") { model.engine.reloadWidgetsIfNeeded(force: true); model.show("Запит на оновлення надіслано") } }
         }
         .navigationTitle("Віджети").navigationBarTitleDisplayMode(.inline)
+    }
+    private func medium(_ v: VView, _ width: CGFloat, _ height: CGFloat) -> some View {
+        WidgetPreview(size: CGSize(width: width, height: height), v: v) { MediumView(v: v, next: min(3, max(2, model.engine.int("app.widgetNext"))), button: model.engine.bool("app.widgetButton")) }
     }
 }
 

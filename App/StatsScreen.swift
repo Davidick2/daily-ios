@@ -42,7 +42,7 @@ struct StatsScreen: View {
                         EmptyNote(symbol: "chart.bar", text: range == .week ? "За цей тиждень ще немає відміток. Коли відмітиш першу справу, тут з’явиться підсумок." : "Ще немає відміток. Дні без жодної відмітки в підсумок не потрапляють.")
                     }
                     if let w = model.engine.work(), w.active || w.over { WorkSummaryCard(w: w) }
-                    Text("Вільний час, канікули, скасовані й непідтверджені заняття не знижують результат.").font(.footnote).foregroundStyle(DailyPalette.quiet).padding(.horizontal, 4).padding(.top, 4)
+                    Text("Вільний час, канікули, скасовані й непідтверджені заняття не знижують результат.").font(.footnote).foregroundStyle(DailyPalette.quiet).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 4).padding(.top, 4)
                 }
                 .padding(.horizontal, DailySpace.edge).padding(.bottom, 32)
             }

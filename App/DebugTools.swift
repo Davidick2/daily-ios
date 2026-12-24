@@ -65,6 +65,8 @@ struct VisualTestSheet: ViewModifier {
                 case "work": NavigationStack { WorkView() }
                 case "sleep": NavigationStack { SleepScreen(start: DailyFormat.key(DailyClock.now)) }
                 case "ranges": NavigationStack { RangesScreen() }
+                case "period": NavigationStack { PeriodScreen(from: Engine.shared.mode()?.from ?? "") }
+                case "chores": NavigationStack { ChoresEditor() }
                 case "notify": NavigationStack { NotificationSettings() }
                 case "widget": WidgetGallery()
                 case "meals": NavigationStack { MealsView() }

@@ -46,22 +46,32 @@ struct RangesScreen: View {
         }
     }
 
-    private func row(_ r: VRange) -> some View {
-        Button { editing = r } label: {
-            HStack {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(r.name).font(.body.weight(.medium))
-                    Text(DailyModeText.range(r.from, r.to)).font(.footnote.monospacedDigit()).foregroundStyle(DailyPalette.quiet)
-                    if !r.tplName.isEmpty { Text("Шаблон «\(r.tplName)»" + (r.changed ? " · є власні години" : "")).font(.footnote).foregroundStyle(DailyPalette.accent) }
-                    else if !r.suggest.isEmpty { Text("Можна застосувати шаблон канікул").font(.footnote).foregroundStyle(DailyPalette.accent) }
+    /// Канікули з шаблоном мають власний екран із годинами, решта — лише дати й назву.
+    @ViewBuilder private func row(_ r: VRange) -> some View {
+        if r.kind == "vacation" && !r.tpl.isEmpty && r.to >= model.todayKey {
+            NavigationLink { PeriodScreen(from: r.from) } label: { label(r) }
+        } else {
+            Button { editing = r } label: {
+                HStack {
+                    label(r)
+                    Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary).accessibilityHidden(true)
                 }
-                Spacer()
-                if r.from <= model.todayKey && model.todayKey <= r.to { Pill(text: "Зараз", strong: true) }
-                Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary).accessibilityHidden(true)
+                .contentShape(Rectangle())
             }
-            .contentShape(Rectangle())
+            .buttonStyle(.plain)
         }
-        .buttonStyle(.plain)
+    }
+    private func label(_ r: VRange) -> some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(r.name).font(.body.weight(.medium))
+                Text(DailyModeText.range(r.from, r.to)).font(.footnote.monospacedDigit()).foregroundStyle(DailyPalette.quiet)
+                if !r.tplName.isEmpty { Text("Шаблон «\(r.tplName)»" + (r.changed ? " · є власні години" : "")).font(.footnote).foregroundStyle(DailyPalette.accent) }
+                else if !r.suggest.isEmpty { Text("Можна застосувати шаблон канікул").font(.footnote).foregroundStyle(DailyPalette.accent) }
+            }
+            Spacer()
+            if r.from <= model.todayKey && model.todayKey <= r.to { Pill(text: "Зараз", strong: true) }
+        }
     }
 }
 
@@ -69,14 +79,16 @@ struct RangeEditor: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
     let range: VRange?
+    /// Після збереження: перший день періоду, після видалення — nil.
+    let saved: (String?) -> Void
     @State private var from: Date
     @State private var to: Date
     @State private var name: String
     @State private var tpl: String?
     @State private var confirm = false
 
-    init(range: VRange?, start: String) {
-        self.range = range
+    init(range: VRange?, start: String, saved: @escaping (String?) -> Void = { _ in }) {
+        self.range = range; self.saved = saved
         _from = State(initialValue: DailyFormat.date(range?.from ?? start))
         _to = State(initialValue: DailyFormat.date(range?.to ?? start))
         _name = State(initialValue: range?.name ?? "Канікули")
@@ -103,7 +115,7 @@ struct RangeEditor: View {
                             Text("Без шаблону").tag("")
                         }
                     } footer: {
-                        Text(chosen.isEmpty ? "Дні йдуть за розкладом вихідного: без коледжу й дороги." : "Години шаблону діють з 00:00 першого дня до кінця останнього. Потім Daily сам повертає твій звичайний режим.")
+                        Text(chosen.isEmpty ? "Дні йдуть за розкладом вихідного: без коледжу й дороги." : "Години шаблону діють з 00:00 першого дня до кінця останнього. Потім Daily сам повертає твій звичайний режим. Сон, заняття, закупи й заготовки цього періоду змінюються на його екрані.")
                     }
                 }
                 if range != nil {
@@ -113,14 +125,14 @@ struct RangeEditor: View {
             .navigationTitle(range == nil ? "Новий період" : "Період").navigationBarTitleDisplayMode(.inline)
             .onChange(of: from) { if to < from { to = from } }
             .confirmationDialog("Прибрати «\(name)»? Ці дні повернуться до звичайного режиму.", isPresented: $confirm, titleVisibility: .visible) {
-                Button("Прибрати", role: .destructive) { if let r = range, model.finish(model.engine.setOff(from: r.from, to: r.to, name: r.name, old: r, remove: true), "Період прибрано") { dismiss() } }
+                Button("Прибрати", role: .destructive) { if let r = range, model.finish(model.engine.setOff(from: r.from, to: r.to, name: r.name, old: r, remove: true), "Період прибрано") { saved(nil); dismiss() } }
             }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Скасувати") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Зберегти") {
                         let r = model.engine.setOff(from: DailyFormat.key(from), to: DailyFormat.key(to), name: name.trimmingCharacters(in: .whitespaces), tpl: vacation ? chosen : nil, old: range)
-                        if model.finish(r, "Збережено") { dismiss() }
+                        if model.finish(r, "Збережено") { saved(DailyFormat.key(from)); dismiss() }
                     }
                     .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
