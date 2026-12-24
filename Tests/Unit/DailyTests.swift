@@ -105,6 +105,41 @@ final class DailyTests: XCTestCase {
         XCTAssertEqual(e.string("week.wake.1"), "07:05")
     }
 
+    /// Години всього періоду: зал, який уже йде, і минулі дні лишаються, решта змінюється, повернення до шаблону не лишає сліду.
+    func testPeriodHoursChangeFromToday() throws {
+        let from = "2027-06-14", start = e.exportText(), plan = try XCTUnwrap(e.rangePlan(from))
+        XCTAssertEqual(plan.gym.filter(\.on).map(\.dow), [1, 3, 5]); XCTAssertEqual(plan.wake, "09:20"); XCTAssertFalse(plan.past); XCTAssertEqual(plan.chores.map(\.id), ["shopping", "mealprep"])
+        let calls = DailyPerf.shared.calls
+        for _ in 0..<20 { _ = e.rangePlan(from); _ = e.resetSleep(today, "range", "wake", apply: false) }
+        XCTAssertLessThanOrEqual(DailyPerf.shared.calls - calls, 2, "Повторне перемальовування екрана не викликає рушій")
+        let gym = { (k: String) in self.e.day(k)?.edit.gym ?? [] }
+        let r = e.setRange(from, "gym", ["1": ["15:00", "16:30", "Нове"], "3": ["15:00", "16:30", "Нове"]])
+        XCTAssertEqual(r?.ok, true, r?.err ?? ""); XCTAssertEqual(r?.msg?.hasPrefix("Діє з 17 червня"), true, r?.msg ?? "")
+        for (k, v) in [(from, "11:00"), (today, "11:00"), ("2027-06-21", "15:00"), ("2027-06-23", "15:00"), ("2027-06-18", "11:00")] { XCTAssertEqual(gym(k).first, v, k) }
+        XCTAssertTrue(e.save()); e.load(); XCTAssertEqual(gym("2027-06-21"), ["15:00", "16:30"], "Зміна пережила перезапуск"); XCTAssertEqual(gym(from), ["11:00", "12:30"])
+        XCTAssertEqual(e.setRange(from, "gym", ["2": ["11:00", "12:30", "Нове"], "5": NSNull()])?.ok, true)
+        XCTAssertEqual(e.rangePlan(from)?.gym.filter(\.on).map(\.dow).sorted(), [1, 2, 3]); XCTAssertEqual(gym("2027-06-18"), []); XCTAssertEqual(gym("2027-06-22"), ["11:00", "12:30"])
+        XCTAssertEqual(e.setRange(from, "shopping", ["day": -1])?.ok, true); XCTAssertEqual(e.day("2027-06-19")?.blocks.contains { $0.id == "shopping" }, false)
+        XCTAssertEqual(e.setSleep(today, "range", "wake", "08:50")?.ok, true); XCTAssertEqual(e.sleep(today)?.wake, "09:20"); XCTAssertEqual(e.sleep(today)?.rangeWake, "08:50"); XCTAssertEqual(e.sleep("2027-06-24")?.wake, "08:50")
+        let bad = e.setRange(from, "gym", ["1": ["12:00", "11:00"]]); XCTAssertEqual(bad?.ok, false); XCTAssertEqual(bad?.err?.isEmpty, false)
+        for what in ["gym", "shopping"] { XCTAssertEqual(e.resetRange(from, what)?.ok, true, what) }
+        XCTAssertEqual(e.resetSleep(today, "range", "wake", apply: true)?.ok, true)
+        let a = try JSONSerialization.jsonObject(with: Data(start.utf8)) as? NSDictionary, b = try JSONSerialization.jsonObject(with: Data(e.exportText().utf8)) as? NSDictionary
+        let changes = { (x: NSDictionary?) in try XCTUnwrap((x?["backup"] as? NSDictionary)?["cfg"] as? NSDictionary) }
+        XCTAssertEqual(try changes(a), try changes(b), "Після повернення не лишається власних змін"); XCTAssertEqual(gym("2027-06-21"), ["11:00", "12:30"])
+        XCTAssertNil(e.rangePlan("2027-08-02"), "Період без шаблону власних годин не має")
+    }
+
+    /// Фактичний підйом — окремий факт дня: плановий час і нагадування від нього не змінюються.
+    func testActualWakeIsSeparateFromThePlan() throws {
+        XCTAssertEqual(e.sleep(today)?.woke, "")
+        XCTAssertEqual(e.setDay(today, "woke", "10:05")?.ok, true)
+        XCTAssertEqual(e.sleep(today)?.woke, "10:05"); XCTAssertEqual(e.sleep(today)?.wake, "09:20"); XCTAssertEqual(e.day(today)?.edit.wake, "09:20")
+        XCTAssertEqual(e.day(today)?.blocks.first { $0.id == "wake" }?.s, 605)
+        XCTAssertNotEqual(e.setDay(today, "woke", "18:00")?.ok, true)
+        XCTAssertEqual(e.setDay(today, "woke", NSNull())?.ok, true); XCTAssertEqual(e.sleep(today)?.woke, "")
+    }
+
     func testBrokenFilesChangeNothing() throws {
         let before = e.exportText()
         for bad in ["", "{", "[]", "{\"type\":\"daily.defaults\"}", "{\"type\":\"daily.defaults\",\"cfg\":{}}", "{\"type\":\"daily.fullbackup\",\"cfg\":{}}"] {
