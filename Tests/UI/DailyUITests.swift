@@ -84,9 +84,14 @@ final class DailyUITests: XCTestCase {
     }
     /// Екрани другого рівня, до яких не доходить обхід розділів.
     func testNestedSections() {
-        launch(); tab("Налаштування")
+        launch(["--daily-signed-until", "2027-06-17T18:30"])
+        let term = text("Онови Daily до 17 червня, 18:30")
+        XCTAssertTrue(term.waitForExistence(timeout: 20), "Кінець підпису видно заздалегідь"); reveal(term); shot("signing-today")
+        tab("Налаштування"); shot("signing-settings")
         for (outer, inner) in [("Дані та копії", "Автоматичні копії"), ("Діагностика", "Підпис і сховище")] {
-            go(outer, outer); go(inner, inner); shot("nested-" + inner); back(to: outer); back(to: "Налаштування")
+            go(outer, outer); go(inner, inner); shot("nested-" + inner)
+            if inner == "Підпис і сховище" { XCTAssertTrue(text("17 червня, 18:30").exists) }
+            back(to: outer); back(to: "Налаштування")
         }
         tab("Розпорядок"); go("Коледж", "Коледж"); go("Редагувати уроки", "Понеділок"); shot("nested-Уроки"); back(to: "Коледж"); back(to: "Розпорядок")
         go("Транспорт", "Транспорт"); go("Час удома після коледжу", "Вдома після коледжу"); back(to: "Транспорт"); go("Виправити час виходу", "Вихід до коледжу"); shot("nested-Вихід")
