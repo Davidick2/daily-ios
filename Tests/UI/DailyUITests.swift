@@ -69,9 +69,13 @@ final class DailyUITests: XCTestCase {
         XCTAssertTrue(text("Регулярність").waitForExistence(timeout: 20)); shot("stats-filled")
         tab("Календар"); app.segmentedControls.buttons["День"].tap(); shot("calendar-day-marks")
     }
-    func testRoutineSections() {
+    func testRoutineCareAndFood() {
         launch()
-        tab("Розпорядок"); walk(["Ранок", "Вечір", "Волосся", "Засоби й фото", "Меню тижня", "Рецепти", "Покупки", "Закупи й заготовки", "Тренування", "Іспанська", "Практика", "Коледж", "Збори в коледж", "Транспорт"], root: "Розпорядок")
+        tab("Розпорядок"); walk(["Ранок", "Вечір", "Волосся", "Засоби й фото", "Меню тижня", "Рецепти", "Покупки"], root: "Розпорядок")
+    }
+    func testRoutineSessionsAndRoad() {
+        launch()
+        tab("Розпорядок"); walk(["Закупи й заготовки", "Тренування", "Іспанська", "Практика", "Коледж", "Збори в коледж", "Транспорт"], root: "Розпорядок")
     }
     func testSettingsSections() {
         launch()
@@ -89,6 +93,31 @@ final class DailyUITests: XCTestCase {
             back.tap()
             XCTAssertTrue(app.navigationBars[root].waitForExistence(timeout: 20), "Повернення з «\(n)»")
         }
+    }
+
+    /// Дні залу для всіх канікул: зміна переживає перезапуск і повертається до шаблону, а тренування, яке вже йде, лишається.
+    func testPeriodHoursCanBeChanged() {
+        launch(); openPeriod()
+        let monday = app.buttons["period.gym.1"], reset = app.buttons["period.gym.reset"]
+        reveal(monday); XCTAssertTrue(monday.isSelected); shot("period"); monday.tap()
+        wait(monday, selected: false); XCTAssertTrue(reset.waitForExistence(timeout: 20)); shot("period-changed")
+        app.terminate(); _ = app.wait(for: .notRunning, timeout: 30)
+        launch(reset: false)
+        XCTAssertTrue(app.buttons["now.main"].waitForExistence(timeout: 20)); XCTAssertTrue(app.buttons["now.main"].label.contains("Закінчив тренування"), "Сьогоднішнє тренування лишилося")
+        openPeriod(); reveal(monday); XCTAssertFalse(monday.isSelected, "Зміна пережила перезапуск")
+        reveal(reset); reset.tap(); wait(monday, selected: true); XCTAssertFalse(reset.exists)
+    }
+    private func openPeriod() {
+        tab("Налаштування")
+        for name in ["Канікули та свята", "Літні вихідні"] {
+            let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
+            XCTAssertTrue(row.waitForExistence(timeout: 20), name); reveal(row); row.tap()
+        }
+        XCTAssertTrue(app.navigationBars["Літні вихідні"].waitForExistence(timeout: 20))
+    }
+    private func wait(_ e: XCUIElement, selected: Bool) {
+        for _ in 0..<40 { if e.exists && e.isSelected == selected { return }; usleep(500_000) }
+        XCTFail("Очікувався стан \(selected): \(e)")
     }
 
     /// Рецепт → готування крок за кроком → таймер → згорнути → продовжити з головного екрана → завершити.
