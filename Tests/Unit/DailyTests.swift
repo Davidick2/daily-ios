@@ -29,6 +29,23 @@ final class DailyTests: XCTestCase {
         XCTAssertEqual(e.sleep("2027-06-28").map { $0.wake != "09:20" }, true, "Після канікул діє інший режим")
     }
 
+    func testOverduePlanShowsNoStaleTime() throws {
+        let gym = try XCTUnwrap(e.day(today)?.blocks.first { $0.id == "gym" })
+        let running = try XCTUnwrap(e.view(DailyFormat.date(today, minute: Int(gym.planEnd) - 5)))
+        XCTAssertFalse(running.overdue); XCTAssertEqual(WidgetFocus(running).caption, "до кінця"); XCTAssertEqual(running.next?.at.isEmpty, false)
+        let late = try XCTUnwrap(e.view(DailyFormat.date(today, minute: Int(gym.planEnd) + 5)))
+        XCTAssertEqual(late.id, "gym"); XCTAssertTrue(late.overdue)
+        XCTAssertEqual(WidgetFocus(late).caption, "план минув"); XCTAssertNil(WidgetFocus(late).end); XCTAssertEqual(late.next?.at, "")
+    }
+
+    func testShortTexts() {
+        XCTAssertEqual(DailyFormat.fullDate("2026-12-18"), "18 грудня 2026"); XCTAssertEqual(DailyFormat.fullDate("вчора"), "вчора")
+        XCTAssertTrue(DailyFormat.span(DailyFormat.date("2026-12-21"), DailyFormat.date("2026-12-27")).hasPrefix("21–27 "))
+        XCTAssertTrue(DailyFormat.span(DailyFormat.date("2026-12-28"), DailyFormat.date("2027-01-03")).contains(" – 3 "))
+        XCTAssertEqual(DailyFormat.glue("Смаж 5–6 хв, додай 180 г рису"), "Смаж 5\u{2060}–\u{2060}6\u{00A0}хв, додай 180\u{00A0}г рису")
+        XCTAssertEqual(DailyFormat.glue("2 хвилини"), "2 хвилини")
+    }
+
     func testForecastEqualsTheActualNextDay() throws {
         for i in 0..<45 {
             let k = shiftKey(today, i), s = try XCTUnwrap(e.sleep(k)), next = try XCTUnwrap(e.day(shiftKey(k, 1)))
