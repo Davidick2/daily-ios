@@ -195,6 +195,9 @@ struct ProductsView: View {
         let _ = model.tick
         let c = model.engine.care()
         List {
+            if (c?.products ?? []).isEmpty {
+                EmptyNote(symbol: "drop", text: "Засобів ще немає. Вони з’являться після імпорту файлу Daily.").listRowBackground(Color.clear)
+            }
             ForEach([("face", "Обличчя · ранок і вечір"), ("body", "Тіло"), ("hands", "Руки"), ("hair", "Волосся"), ("oral", "Зуби та язик"), ("shaving", "Гоління"), ("medication", "Лікарські засоби"), ("other", "Інші засоби")], id: \.0) { group in
                 let products = (c?.products ?? []).filter { ($0.category ?? "other") == group.0 }
                 if !products.isEmpty { Section(group.1) {
@@ -400,7 +403,7 @@ struct CollegeView: View {
         List {
             Section {
                 Text(c["name"] as? String ?? "").font(.headline)
-                Text(c["group"] as? String ?? "").foregroundStyle(DailyPalette.quiet)
+                if let g = c["group"] as? String, !g.isEmpty { Text(g).foregroundStyle(DailyPalette.quiet) }
             }
             ForEach([1, 2, 3, 4, 5], id: \.self) { d in
                 let L = lessons[String(d)] as? [[String: Any]] ?? []
