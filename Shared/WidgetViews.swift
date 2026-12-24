@@ -33,7 +33,7 @@ struct WidgetFocus {
         } else {
             symbol = v.symbol; label = v.label; title = v.title; tone = v.tone
             end = v.isSleep || v.ask ? nil : v.target
-            caption = v.isSleep ? v.sub : v.ask ? v.time + " · уточни" : v.targetText
+            caption = v.isSleep ? v.sub : v.ask ? v.time + " · уточни" : v.overdue ? "план минув" : v.targetText
         }
     }
 }
@@ -163,7 +163,7 @@ struct MediumView: View {
                     .foregroundStyle(Color.primary)
                 }
             }
-            if v.up.isEmpty { Text(v.next.map { $0.at + " " + $0.t } ?? "На сьогодні все").font(.system(size: 13)).foregroundStyle(DailyTone.quiet) }
+            if v.up.isEmpty { Text(v.next.map { ($0.at.isEmpty ? "" : $0.at + " ") + $0.t } ?? "На сьогодні все").font(.system(size: 13)).foregroundStyle(DailyTone.quiet) }
             Spacer(minLength: 0)
         }
     }

@@ -260,6 +260,21 @@ enum DailyFormat {
     static func weekday(_ d: Date) -> String { let f = DateFormatter(); f.locale = uk; f.timeZone = tz; f.dateFormat = "EE"; return f.string(from: d) }
     static func dayMonth(_ d: Date) -> String { let f = DateFormatter(); f.locale = uk; f.timeZone = tz; f.dateFormat = "d MMMM"; return f.string(from: d) }
     static func monthYear(_ d: Date) -> String { let f = DateFormatter(); f.locale = uk; f.timeZone = tz; f.dateFormat = "LLLL yyyy"; let s = f.string(from: d); return s.prefix(1).uppercased() + s.dropFirst() }
+    /// 21–27 груд. або 28 груд. – 3 січ.: рік і зайвий місяць у заголовок не вміщаються.
+    static func span(_ a: Date, _ b: Date) -> String {
+        let same = calendar.component(.month, from: a) == calendar.component(.month, from: b)
+        return same ? "\(calendar.component(.day, from: a))–" + shortDay(b) : shortDay(a) + " – " + shortDay(b)
+    }
+    /// 2026-12-18 → 18 грудня 2026. Інший запис лишається як є.
+    static func fullDate(_ key: String) -> String {
+        guard key.range(of: "^\\d{4}-\\d{2}-\\d{2}$", options: .regularExpression) != nil else { return key }
+        return dayMonth(date(key)) + " " + key.prefix(4)
+    }
+    /// «5–6 хв», «180 г» і «200 °C» не розриваються між рядками.
+    static func glue(_ s: String) -> String {
+        s.replacingOccurrences(of: "(\\d)–(\\d)", with: "$1\u{2060}–\u{2060}$2", options: .regularExpression)
+            .replacingOccurrences(of: "(\\d) (хв|с|год|г|кг|мл|л|шт|см|°C)(?![а-яіїєґ])", with: "$1\u{00A0}$2", options: .regularExpression)
+    }
     /// 1 зміна, 2–4 зміни, 5–20 змін, 21 зміна, 23 зміни.
     static func shifts(_ n: Int) -> String {
         let d = n % 10, h = n % 100
@@ -319,6 +334,8 @@ struct VView: Codable, Hashable {
         if cdMs > at { return cd }
         return isSleep ? "до підйому" : free ? "вільно" : "до кінця"
     }
+    /// Плановий час минув, а справу ще не завершено: лічити вже нічого.
+    var overdue: Bool { !isSleep && !free && !ask && target == nil }
     /// Відлік до виходу, прибуття або кінця зміни.
     var countdown: Date? { cdMs > 0 ? DailyFormat.fromMs(cdMs) : nil }
     var date0: Date { DailyFormat.fromMs(at) }
