@@ -144,6 +144,13 @@ jobs:
           shot warmup vacation $G > /dev/null; rm -f screenshots/*
           for tab in today calendar routine stats settings; do shot "$tab" vacation $G --daily-tab "$tab"; done
           for sheet in sleep period dish cook dishes; do shot "sheet-$sheet" vacation $G --daily-sheet "$sheet"; done
+          if [ "$GROUP" = big ]; then # «Підвищений контраст» зі звичайним розміром тексту
+            xcrun simctl ui "$DEVICE" content_size large; xcrun simctl ui "$DEVICE" increase_contrast enabled || echo "NOCONTRAST"
+            for tab in today calendar stats; do shot "contrast-$tab" vacation $G --daily-tab "$tab"; done
+            shot contrast-widget vacation $G --daily-sheet widget
+            xcrun simctl ui "$DEVICE" appearance dark
+            shot contrast-dark-today vacation $G; shot contrast-dark-widget vacation $G --daily-sheet widget
+          fi
           if [ "$GROUP" = light ] || [ "$GROUP" = dark ]; then
             shot leave vacation 2027-06-16T10:20
             shot free vacation 2027-06-16T16:05
