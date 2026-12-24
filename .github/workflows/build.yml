@@ -122,7 +122,7 @@ jobs:
             name="$GROUP-$1"; fix=$2; clock=$3; shift 3
             lim 60 xcrun simctl terminate "$DEVICE" ua.daily.app 2>/dev/null || true
             SIMCTL_CHILD_DAILY_FIXTURE="$PWD/$fix.json" SIMCTL_CHILD_DAILY_CLOCK="$clock" lim 120 xcrun simctl launch "$DEVICE" ua.daily.app --daily-visual-test --daily-reset "$@" > /dev/null || { echo "NOLAUNCH $name"; return 0; }
-            sleep 14; case "$name" in *sheet*|*widget*) sleep 10;; esac
+            sleep 14; case "$name" in *sheet*|*widget*) sleep 20;; esac
             lim 60 xcrun simctl io "$DEVICE" screenshot "screenshots/$name.png" > /dev/null 2>&1 || { echo "NOSHOT $name"; return 0; }
             for again in 1 2 3 4 5 6; do # порожній екран запуску: зачекати ще
               sips -Z 1100 -s format jpeg -s formatOptions 60 "screenshots/$name.png" --out /tmp/s.jpg > /dev/null
