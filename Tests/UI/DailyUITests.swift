@@ -9,8 +9,8 @@ final class DailyUITests: XCTestCase {
     /// Тестовий час останнього запуску й мить, коли він почався.
     private var clock = "", started = Date()
     /// Перезапуск продовжує той самий час: інакше годинник пішов би назад, і щойно зроблена відмітка ще «не настала» б.
-    private func launch(clock start: String = "2027-06-16T11:40", reset: Bool = true, _ extra: [String] = []) {
-        clock = reset ? start : later(clock, Int(Date().timeIntervalSince(started) / 60) + 1)
+    private func launch(clock from: String = "2027-06-16T11:40", reset: Bool = true, _ extra: [String] = []) {
+        clock = reset ? from : later(clock, Int(Date().timeIntervalSince(started) / 60) + 1)
         app = XCUIApplication()
         app.launchArguments = ["--daily-visual-test", "--daily-perf"] + (reset ? ["--daily-reset"] : []) + extra
         app.launchEnvironment = ["DAILY_CLOCK": clock, "DAILY_FIXTURE": ProcessInfo.processInfo.environment["DAILY_FIXTURE"] ?? ""]
