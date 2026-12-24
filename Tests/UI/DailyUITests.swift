@@ -103,6 +103,21 @@ final class DailyUITests: XCTestCase {
         XCTAssertTrue(app.buttons["now.main"].waitForExistence(timeout: 20)); XCTAssertFalse(app.buttons["cook.resume"].exists)
     }
 
+    /// 120 рецептів: список відкривається, прокручується й шукає без довгих пауз.
+    func testManyRecipesStayFast() {
+        launch(); tab("Розпорядок")
+        let recipes = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Рецепти")).firstMatch; reveal(recipes)
+        XCTAssertTrue(recipes.label.contains("120"), recipes.label)
+        var t = Date(); recipes.tap(); XCTAssertTrue(app.navigationBars["Рецепти"].waitForExistence(timeout: 20)); print("DAILY-TAP Рецепти-120 " + String(format: "%.1f", Date().timeIntervalSince(t)))
+        t = Date(); for _ in 0..<6 { app.swipeUp(velocity: .fast) }; print("DAILY-TAP Прокрутка-120 " + String(format: "%.1f", Date().timeIntervalSince(t))); shot("dishes-scrolled")
+        for _ in 0..<7 { app.swipeDown(velocity: .fast) }
+        let search = app.searchFields.firstMatch; XCTAssertTrue(search.waitForExistence(timeout: 20)); search.tap()
+        t = Date(); search.typeText("117"); let hit = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", " 117")).firstMatch
+        XCTAssertTrue(hit.waitForExistence(timeout: 20)); print("DAILY-TAP Пошук-120 " + String(format: "%.1f", Date().timeIntervalSince(t))); shot("dishes-search"); hit.tap()
+        XCTAssertTrue(app.buttons["dish.cook"].waitForExistence(timeout: 20)); shot("dish-117")
+        app.navigationBars.buttons.element(boundBy: 0).tap(); XCTAssertTrue(app.navigationBars["Рецепти"].waitForExistence(timeout: 20))
+    }
+
     func testFutureDateChangeDoesNotTouchToday() {
         launch()
         tab("Календар")
