@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 @testable import Daily
 
@@ -221,6 +222,49 @@ final class DailyTests: XCTestCase {
         store.begin(d); XCTAssertEqual(store.session?.step, 2, "Той самий рецепт продовжується")
         store.stop(1); XCTAssertNil(store.running(1)); XCTAssertNotNil(store.running(2))
         store.finish(); XCTAssertNil(store.session)
+    }
+
+    // Підпис: дата читається з профілю, нагадування приходять удень і лише поки вони корисні.
+    func testSigningTermIsReadFromTheProfile() throws {
+        let end = DailyFormat.date("2027-06-20", minute: 1110)
+        let plist = try PropertyListSerialization.data(fromPropertyList: ["ExpirationDate": end, "Entitlements": ["application-identifier": "TEST.example"]], format: .xml, options: 0)
+        let file = SigningInfo.profile(in: Data([0x30, 0x82, 0x0B]) + plist + Data([0, 1, 2]))
+        XCTAssertEqual((file?["ExpirationDate"] as? Date)?.timeIntervalSince1970 ?? 0, end.timeIntervalSince1970, accuracy: 1)
+        XCTAssertNotNil(file?["Entitlements"] as? [String: Any])
+        XCTAssertNil(SigningInfo.profile(in: Data("не профіль".utf8)))
+    }
+    func testSigningRemindersComeInDaytime() {
+        func at(_ key: String, _ hm: String) -> Date { DailyFormat.date(key, minute: DailyFormat.minutes(hm)) }
+        func times(_ end: Date, _ now: Date) -> [String] { SigningTerm.reminders(end: end, now: now).map { DailyFormat.key(DailyFormat.fromMs($0.at)) + " " + DailyFormat.hm($0.at) } }
+        let start = at("2027-06-14", "09:00"), end = at("2027-06-20", "18:30")
+        XCTAssertEqual(times(end, start), ["2027-06-18 18:30", "2027-06-19 18:30"])
+        XCTAssertEqual(times(at("2027-06-20", "03:10"), start), ["2027-06-18 10:00", "2027-06-19 10:00"], "Не вночі")
+        XCTAssertEqual(times(at("2027-06-20", "23:40"), start), ["2027-06-18 21:00", "2027-06-19 21:00"])
+        XCTAssertEqual(times(end, at("2027-06-19", "12:00")), ["2027-06-19 18:30"], "Минуле не планується")
+        XCTAssertEqual(times(end, at("2027-06-20", "08:00")), [])
+        XCTAssertEqual(times(at("2027-03-29", "18:30"), at("2027-03-24", "09:00")), ["2027-03-27 18:30", "2027-03-28 18:30"], "Перехід на літній час")
+        let list = SigningTerm.reminders(end: end, now: start)
+        XCTAssertEqual(Set(list.map(\.id)).count, 2); XCTAssertTrue(list.allSatisfy { $0.id.hasPrefix("daily.") && $0.title.contains("20 червня, 18:30") })
+        XCTAssertLessThanOrEqual(NotificationScheduler.limit + list.count, 64)
+    }
+    /// Кольори категорій на картці: від 4,5:1, а з «Підвищеним контрастом» — від 7:1.
+    func testCategoryColoursAreReadable() {
+        func light(_ c: UIColor) -> Double {
+            var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+            c.getRed(&r, green: &g, blue: &b, alpha: &a)
+            let p = [r, g, b].map { (x: CGFloat) -> Double in x <= 0.03928 ? Double(x) / 12.92 : pow((Double(x) + 0.055) / 1.055, 2.4) }
+            return 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2]
+        }
+        for dark in [false, true] {
+            for strong in [false, true] {
+                let t = UITraitCollection { m in m.userInterfaceStyle = dark ? .dark : .light; m.accessibilityContrast = strong ? .high : .normal }
+                let card = light(UIColor.secondarySystemGroupedBackground.resolvedColor(with: t))
+                for tone in DailyTone.allCases {
+                    let c = light(tone.ui.resolvedColor(with: t)), ratio = (max(c, card) + 0.05) / (min(c, card) + 0.05)
+                    XCTAssertGreaterThanOrEqual(ratio, strong ? 7 : 4.5, "\(tone.rawValue), темна: \(dark), підвищений: \(strong)")
+                }
+            }
+        }
     }
 
     func testSpeed() {
