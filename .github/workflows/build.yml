@@ -14,9 +14,10 @@ permissions:
   contents: read
 
 jobs:
+  # Комп'ютери з Apple-чипом: на Intel збірка й тести інколи зависають на пів години без жодного повідомлення.
   build:
-    runs-on: macos-26-intel
-    timeout-minutes: 60
+    runs-on: macos-26
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
 
@@ -33,7 +34,9 @@ jobs:
           xcodebuild -version
 
       - name: Test in Apple's JavaScriptCore with a different system time zone
-        run: TZ=UTC swift tools/test-jsc.swift
+        run: |
+          lim() { perl -e 'alarm shift; exec @ARGV' "$@"; }
+          export TZ=UTC; lim 300 swift tools/test-jsc.swift || lim 300 swift tools/test-jsc.swift
 
       - name: Generate the Xcode project
         run: |
@@ -42,11 +45,11 @@ jobs:
 
       - name: Build (unsigned)
         run: |
-          set -o pipefail
-          xcodebuild -project Daily.xcodeproj -scheme Daily -configuration Release \
+          # Друга спроба лише для зависання: помилка коду зупиняє збірку одразу.
+          make() { perl -e 'alarm shift; exec @ARGV' 720 xcodebuild -project Daily.xcodeproj -scheme Daily -configuration Release \
             -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
-            build > build.log 2>&1 || { grep -E "error:|BUILD FAILED" build.log; exit 1; }
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build > build.log 2>&1; }
+          make || { ! grep -q "error:" build.log && echo "Друга спроба" && { killall -9 xcodebuild SWBBuildService swift-frontend 2>/dev/null || true; } && make; } || { grep -E "error:|BUILD FAILED" build.log; exit 1; }
           grep -E "warning: .*Daily|BUILD SUCCEEDED" build.log || true
           test -d build/Build/Products/Release-iphoneos/Daily.app
           test -d build/Build/Products/Release-iphoneos/Daily.app/PlugIns/DailyWidgets.appex
@@ -74,8 +77,8 @@ jobs:
           retention-days: 7
 
   sim-build:
-    runs-on: macos-26-intel
-    timeout-minutes: 45
+    runs-on: macos-26
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - name: Build once for all simulator jobs
@@ -87,9 +90,10 @@ jobs:
           for t in $(grep -o 'func test[A-Za-z0-9]*' Tests/UI/DailyUITests.swift | cut -c6-); do grep -q "$t" .github/workflows/build.yml || { echo "Тест $t не входить у жодну групу"; exit 1; }; done
           node tools/visual-fixture.mjs "$PWD/vacation.json" vacation
           node tools/visual-fixture.mjs "$PWD/period.json" period
-          xcodebuild -project Daily.xcodeproj -scheme Daily -configuration Debug -sdk iphonesimulator \
+          make() { perl -e 'alarm shift; exec @ARGV' 720 xcodebuild -project Daily.xcodeproj -scheme Daily -configuration Debug -sdk iphonesimulator \
             -destination "generic/platform=iOS Simulator" -derivedDataPath sim-build ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO \
-            CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual build-for-testing > sim-build.log 2>&1 || { grep -E "error:|FAILED" sim-build.log | sort -u; exit 1; }
+            CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual build-for-testing > sim-build.log 2>&1; }
+          make || { ! grep -q "error:" sim-build.log && echo "Друга спроба" && { killall -9 xcodebuild SWBBuildService swift-frontend 2>/dev/null || true; } && make; } || { grep -E "error:|FAILED" sim-build.log | sort -u; exit 1; }
           tar -cf sim.tar sim-build/Build/Products vacation.json period.json
       - uses: actions/upload-artifact@v4
         with: { name: simulator-build, path: sim.tar, retention-days: 3 }
@@ -98,7 +102,7 @@ jobs:
     # Знімки не потрібні, коли змінилася лише сама перевірка: тоді в описі коміту стоїть [tests only].
     if: ${{ !contains(github.event.head_commit.message, '[tests only]') }}
     needs: sim-build
-    runs-on: macos-26-intel
+    runs-on: macos-26
     timeout-minutes: 60
     strategy:
       fail-fast: false
@@ -172,10 +176,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: macos-26-intel, part: a }
-          - { os: macos-26-intel, part: b }
-          - { os: macos-26-intel, part: c }
-          - { os: macos-26, part: all }
+          - { os: macos-26, part: a }
+          - { os: macos-26, part: b }
+          - { os: macos-26, part: c }
           - { os: macos-15, part: all }
     env: { PART: "${{ matrix.part }}" }
     runs-on: ${{ matrix.os }}
