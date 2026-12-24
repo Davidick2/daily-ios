@@ -146,6 +146,7 @@ struct MediumView: View {
     private var right: some View {
         ViewThatFits(in: .vertical) {
             rightColumn(wrapped: next)
+            rightColumn(wrapped: 2)
             rightColumn(wrapped: 1)
             rightColumn(wrapped: 0)
         }
@@ -164,8 +165,8 @@ struct MediumView: View {
                 }
             }
             if v.up.isEmpty { Text(v.next.map { ($0.at.isEmpty ? "" : $0.at + " ") + $0.t } ?? "На сьогодні все").font(.system(size: 13)).foregroundStyle(DailyTone.quiet) }
-            Spacer(minLength: 0)
         }
+        .frame(maxHeight: .infinity, alignment: .top)
     }
 }
 

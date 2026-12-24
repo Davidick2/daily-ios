@@ -386,8 +386,21 @@ struct VSleep: Codable, Hashable {
     var nextWake: String; var nextWhy: String; var sleepMin: Int; var remind: Bool; var nextRemind: Bool
     var recommended: String; var leave: String; var woke: String; var changed: [String]; var rangeChanged: [String]; var weekday: String
     var steps: [VSleepStep]
+    /// Чому нагадування мовчить: all — сповіщення вимкнено, cat — вимкнено цей вид, off — у вихідні його не просили.
+    var remindOff: String; var offAlarm: Bool
+    /// Години всього періоду та звичайного тижня: на вибраній даті можуть діяти інші.
+    var rangeWake: String; var rangeBed: String; var rangeLead: Int; var weekWake: String; var weekBed: String; var weekLead: Int
 }
-struct VReset: Codable, Hashable { var ok: Bool; var err: String; var any: Bool; var from: String; var to: String }
+struct VReset: Codable, Hashable { var ok: Bool; var err: String; var any: Bool; var from: String; var to: String; var msg: String }
+/// Години всього періоду: заняття за днями тижня, закупи й заготовки, накладання та окремо змінені дати.
+struct VSlot: Codable, Hashable, Identifiable { var dow: Int; var day: String; var on: Bool; var s: String; var e: String; var name: String; var changed: Bool; var id: Int { dow } }
+struct VChore: Codable, Hashable, Identifiable { var id: String; var title: String; var on: Bool; var day: Int; var s: String; var e: String; var changed: Bool }
+struct VRangeOwn: Codable, Hashable { var key: String; var what: String }
+struct VRangePlan: Codable, Hashable {
+    var from: String; var to: String; var name: String; var tpl: String; var tplName: String; var past: Bool
+    var wake: String; var bed: String; var sleepChanged: Bool
+    var gym: [VSlot]; var spanish: [VSlot]; var chores: [VChore]; var warn: [String]; var own: [VRangeOwn]
+}
 struct VRange: Codable, Hashable, Identifiable {
     var from: String; var to: String; var name: String; var kind: String; var tpl: String; var tplName: String; var suggest: String; var changed: Bool
     var id: String { from + to + name }
@@ -547,7 +560,7 @@ final class Engine {
     private var config: [String: Any]?
     private var savedPack: String?
     private var widgetSig: String?
-    private static let writers: Set<String> = ["init", "act", "answer", "settle", "setCfg", "setPath", "resetPath", "setSleep", "copyTemplate", "saveEvent", "deleteEvent",
+    private static let writers: Set<String> = ["init", "act", "answer", "settle", "setCfg", "setPath", "resetPath", "setSleep", "setRange", "resetRange", "copyTemplate", "saveEvent", "deleteEvent",
                                                "setDay", "toggleItem", "setOff", "shopMark", "shopReset", "importText", "importLegacy", "reset"]
 
     private init() {
@@ -716,15 +729,25 @@ final class Engine {
     func mode() -> VMode? { remembered("mode") { decode(VMode.self, call("mode", [DailyFormat.ms(DailyClock.now)])) } }
     func sleep(_ key: String) -> VSleep? { remembered("sleep." + key) { decode(VSleep.self, call("sleep", [key])) } }
     /// scope: date — лише ця дата, range — ці канікули, week — звичайний тиждень.
-    @discardableResult func setSleep(_ key: String, _ scope: String, _ field: String, _ value: Any) -> VResult? { decode(VResult.self, call("setSleep", [key, scope, field, Engine.json(value)])) }
-    /// Без apply — лише перегляд: що було б скинуто й що стало б.
+    @discardableResult func setSleep(_ key: String, _ scope: String, _ field: String, _ value: Any) -> VResult? { decode(VResult.self, call("setSleep", [key, scope, field, Engine.json(value), DailyFormat.ms(DailyClock.now)])) }
+    /// Без apply — лише перегляд: що було б скинуто й що стало б. Екран питає про це під час кожного перемальовування, тому відповідь запам'ятовується.
     func resetSleep(_ key: String, _ scope: String, _ field: String, apply: Bool) -> VReset? {
         lock.lock(); defer { lock.unlock() }
-        let r = decode(VReset.self, call("resetSleep", [key, scope, field, apply]))
-        if apply { forget() }
+        let ask = { self.decode(VReset.self, self.call("resetSleep", [key, scope, field, apply, DailyFormat.ms(DailyClock.now)])) }
+        guard apply else { return remembered("reset." + key + "." + scope + "." + field, ask) }
+        let r = ask()
+        forget()
         return r
     }
     func ranges() -> [VRange] { remembered("ranges") { decode([VRange].self, call("ranges")) ?? [] } }
+    /// Години періоду від сьогодні; nil — періоду немає або він без шаблону.
+    func rangePlan(_ from: String) -> VRangePlan? {
+        let list: [VRangePlan] = remembered("range." + from) { [decode(VRangePlan?.self, call("rangePlan", [DailyFormat.ms(DailyClock.now), from])) ?? nil].compactMap { $0 } }
+        return list.first
+    }
+    /// what: gym, spanish — день тижня і [початок, кінець, назва] або NSNull; shopping, mealprep — day, start, end. Минулі дні не змінюються.
+    @discardableResult func setRange(_ from: String, _ what: String, _ value: [String: Any]) -> VResult? { decode(VResult.self, call("setRange", [DailyFormat.ms(DailyClock.now), from, what, Engine.json(value)])) }
+    @discardableResult func resetRange(_ from: String, _ what: String) -> VResult? { decode(VResult.self, call("resetRange", [DailyFormat.ms(DailyClock.now), from, what])) }
     func templates() -> [VTemplate] { remembered("templates") { decode([VTemplate].self, call("templates")) ?? [] } }
     @discardableResult func copyTemplate(_ id: String, name: String) -> VResult? { decode(VResult.self, call("copyTemplate", [id, name])) }
     @discardableResult func settle(_ key: String, _ id: String, keep: Bool) -> VResult? { decode(VResult.self, call("settle", [key, id, keep])) }
