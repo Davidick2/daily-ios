@@ -71,6 +71,10 @@ struct DishListView: View {
     @EnvironmentObject var model: AppModel
     @State private var pick = ""
     @State private var query = ""
+    @Environment(\.dynamicTypeSize) private var type
+
+    /// Один рядок сітки. Рядки створюються під час прокрутки, тому сотня рецептів відкривається так само швидко, як три.
+    private struct Row: Identifiable { let cells: [DishGroup]; var id: String { cells[0].id } }
 
     var body: some View {
         let all = model.engine.dishes()
@@ -79,7 +83,7 @@ struct DishListView: View {
         let menu = DishGroup.build(found.filter { !($0.days ?? []).isEmpty })
         let other = DishGroup.build(found.filter { ($0.days ?? []).isEmpty })
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
+            LazyVStack(alignment: .leading, spacing: 10) {
                 ChoiceChips(items: roles, pick: $pick, tone: .food)
                 if menu.isEmpty && other.isEmpty { EmptyNote(symbol: "magnifyingglass", text: "Нічого не знайдено. Спробуй іншу назву або продукт.") }
                 if !menu.isEmpty { SectionTitle(text: "Меню тижня"); grid(menu) }
@@ -92,16 +96,26 @@ struct DishListView: View {
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Страва або продукт")
     }
 
-    private let roles: [(String, String)] = [("", "Усі")] + DishRole.allCases.map { ($0.rawValue, $0.name) }
+    private var roles: [(String, String)] {
+        var x: [(String, String)] = [("", "Усі")]
+        x += DishRole.allCases.map { ($0.rawValue, $0.name) }
+        x.append(("other", "Інші"))
+        return x
+    }
 
     private func matches(_ d: VDish, _ q: String) -> Bool {
-        if !pick.isEmpty && (d.role ?? "") != pick { return false }
+        // «Інші» — рецепти, яких немає в меню тижня: типу їжі для них у раціоні не вказано.
+        if pick == "other" { if !(d.days ?? []).isEmpty { return false } } else if !pick.isEmpty && (d.role ?? "") != pick { return false }
         if q.isEmpty || d.name.localizedCaseInsensitiveContains(q) { return true }
         return d.ingText.contains { $0.localizedCaseInsensitiveContains(q) }
     }
 
     private func grid(_ list: [DishGroup]) -> some View {
-        TileGrid { ForEach(list) { g in NavigationLink { DishView(d: g.dish) } label: { DishCard(g: g) }.buttonStyle(.plain) } }
+        let n = type.isAccessibilitySize ? 1 : 2
+        let rows = stride(from: 0, to: list.count, by: n).map { Row(cells: Array(list[$0..<min($0 + n, list.count)])) }
+        return ForEach(rows) { r in
+            EvenGrid(columns: n) { ForEach(r.cells) { g in NavigationLink { DishView(d: g.dish) } label: { DishCard(g: g) }.buttonStyle(.plain) } }
+        }
     }
 }
 
