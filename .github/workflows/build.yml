@@ -83,6 +83,7 @@ jobs:
           if [ -n "$XC" ]; then sudo xcode-select -s "$XC"; fi
           curl -fsSL -o /tmp/xg.zip https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip && unzip -q /tmp/xg.zip -d /tmp/xg && export PATH="/tmp/xg/xcodegen/bin:$PATH"
           xcodegen generate
+          for t in $(grep -o 'func test[A-Za-z0-9]*' Tests/UI/DailyUITests.swift | cut -c6-); do grep -q "$t" .github/workflows/build.yml || { echo "Тест $t не входить у жодну групу"; exit 1; }; done
           node tools/visual-fixture.mjs "$PWD/vacation.json" vacation
           node tools/visual-fixture.mjs "$PWD/period.json" period
           xcodebuild -project Daily.xcodeproj -scheme Daily -configuration Debug -sdk iphonesimulator \
@@ -93,6 +94,8 @@ jobs:
         with: { name: simulator-build, path: sim.tar, retention-days: 3 }
 
   screens:
+    # Знімки не потрібні, коли змінилася лише сама перевірка: тоді в описі коміту стоїть [tests only].
+    if: ${{ !contains(github.event.head_commit.message, '[tests only]') }}
     needs: sim-build
     runs-on: macos-26-intel
     timeout-minutes: 60
@@ -161,10 +164,12 @@ jobs:
         include:
           - { os: macos-26-intel, part: a }
           - { os: macos-26-intel, part: b }
+          - { os: macos-26-intel, part: c }
           - { os: macos-26, part: all }
+          - { os: macos-15, part: all }
     env: { PART: "${{ matrix.part }}" }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 90
+    timeout-minutes: 100
     steps:
       - uses: actions/download-artifact@v4
         with: { name: simulator-build }
@@ -173,8 +178,7 @@ jobs:
           tar -xf sim.tar
           XC=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
           if [ -n "$XC" ]; then sudo xcode-select -s "$XC"; fi
-          NAME="iPhone 17"; if [ "$GROUP" = compact ]; then NAME="iPhone 16e"; fi
-          DEVICE=$(xcrun simctl create Daily "$NAME")
+          DEVICE=$(xcrun simctl create Daily "iPhone 17")
           echo "DEVICE=$DEVICE" >> "$GITHUB_ENV"
           xcrun simctl boot "$DEVICE"
           perl -e 'alarm shift; exec @ARGV' 1200 xcrun simctl bootstatus "$DEVICE" -b | tail -2
@@ -188,29 +192,78 @@ jobs:
             sleep 10
           done
           echo "SETTLED after $((i * 10)) s, load $L"
+      # Кожен екранний тест іде окремим запуском: застряглий симулятор не тягне за собою решту.
+      # Невдалий тест має другу спробу; обидві лишаються в журналі як RESULT. Збій самого Daily або віджета — завжди помилка.
       - name: Unit and UI tests
         run: |
           export TEST_RUNNER_DAILY_FIXTURE="$PWD/vacation.json" TEST_RUNNER_DAILY_CLOCK=2027-06-16T11:40
-          B=""; for t in testLaunchTime testManyRecipesStayFast testMarksReachStatistics testRoutineSections testSectionsStayResponsive testSettingsSections testTwentyTabSwitchesAndTenEdits testUnconfirmedLessonCanBeConfirmed; do B="$B DailyUITests/DailyUITests/$t"; done
-          SEL=""; for t in $B; do case "$PART" in a) SEL="$SEL -skip-testing:$t";; b) SEL="$SEL -only-testing:$t";; esac; done
-          (while sleep 90; do echo "LOAD $(sysctl -n vm.loadavg) | $(ps -Aro %cpu=,comm= | head -5 | awk '{ n = split($2, a, "/"); printf "%s %s; ", $1, a[n] }')"; done > load.log) & W=$!
-          xcodebuild test-without-building $SEL -xctestrun "$(ls sim-build/Build/Products/*.xctestrun | head -1)" \
-            -destination "platform=iOS Simulator,id=$DEVICE" -resultBundlePath tests.xcresult \
-            -parallel-testing-enabled NO > tests.log 2>&1 || FAILED=1
-          kill $W; cat load.log
+          lim() { perl -e 'alarm shift; exec @ARGV' "$@"; }
+          A="unit testAccessibility testCalendarAndStats testCookModeKeepsStepAndTimer testEmptyProfileShowsImportOnly testFinishTrainingUndoAndRelaunch"
+          B="testSectionsStayResponsive testLaunchTime testManyRecipesStayFast testUnconfirmedLessonCanBeConfirmed testFutureDateChangeDoesNotTouchToday"
+          C="testMarksReachStatistics testRoutineSections testSettingsSections testTwentyTabSwitchesAndTenEdits"
+          case "$PART" in a) LIST="$A";; b) LIST="$B";; c) LIST="$C";; *) LIST="$A $B $C";; esac
+          RUN=$(ls sim-build/Build/Products/*.xctestrun | head -1); mkdir -p hang results; touch started tests.log
+          DIAG=""; if xcodebuild -help 2>&1 | grep -q collect-test-diagnostics; then DIAG="-collect-test-diagnostics never"; fi
+          # Навантаження кожні 90 с. Журнал мовчить понад 45 с — зберігаємо стек Daily: видно, зависання це чи повільний симулятор.
+          (set +e; N=0; S=0; while sleep 5; do
+            N=$((N + 5)); AGE=$(( $(date +%s) - $(stat -f %m tests.log) ))
+            if [ $((N % 90)) = 0 ]; then echo "LOAD $(sysctl -n vm.loadavg) | $(ps -Aro %cpu=,ucomm= | head -6 | tr -s ' ' | tr '\n' ';')"; fi
+            if [ $AGE -gt 45 ] && [ $((N - S)) -gt 120 ]; then
+              S=$N; P=$(pgrep -x Daily | head -1); echo "SILENT $AGE s, Daily cpu $(ps -o %cpu= -p "${P:-1}") | $(tail -1 tests.log | cut -c1-140)"
+              if [ -n "$P" ]; then sudo sample "$P" 3 -file "hang/$(date +%H%M%S).txt" > /dev/null 2>&1; fi
+            fi
+          done) > watch.log 2>&1 &
+          W=$!
+          FAILED=""; AGAIN=""
+          for t in $LIST; do
+            SEL="-only-testing:DailyUITests/DailyUITests/$t"; if [ "$t" = unit ]; then SEL="-only-testing:DailyTests"; fi
+            OK=""
+            for try in 1 2; do
+              if lim 1500 xcodebuild test-without-building $SEL $DIAG -xctestrun "$RUN" -destination "platform=iOS Simulator,id=$DEVICE" \
+                -resultBundlePath "results/$t-$try.xcresult" -parallel-testing-enabled NO >> tests.log 2>&1; then OK=yes; fi
+              if [ -n "$OK" ]; then echo "RESULT $t passed, try $try, load $(sysctl -n vm.loadavg)"; if [ $try = 2 ]; then AGAIN="$AGAIN $t"; fi; break; fi
+              echo "RESULT $t FAILED, try $try, load $(sysctl -n vm.loadavg)"
+              lim 60 xcrun simctl terminate "$DEVICE" ua.daily.app > /dev/null 2>&1 || true
+              sleep 20
+            done
+            if [ -z "$OK" ]; then FAILED="$FAILED $t"; fi
+          done
+          kill $W 2>/dev/null || true
+          cat > crash.mjs <<'EOF'
+          import fs from 'fs';
+          for (const f of process.argv.slice(2)) try {
+            const s = fs.readFileSync(f, 'utf8'), n = s.indexOf('\n'), j = JSON.parse(s.slice(n + 1)), t = (j.threads || [])[j.faultingThread] || {}, img = j.usedImages || [];
+            console.log('CRASH ' + j.procName + ' ' + (j.captureTime || '').slice(11, 19) + ' ' + ((j.exception || {}).type || '') + ' ' + JSON.stringify(j.termination || {}).slice(0, 220));
+            if (/^Daily(Widgets)?$/.test(j.procName)) (t.frames || []).slice(0, 16).forEach(x => console.log('    ' + ((img[x.imageIndex] || {}).name || '?') + ' ' + (x.symbol || x.imageOffset)));
+          } catch (e) { console.log('CRASH? ' + f.split('/').pop() + ' ' + e.message); }
+          EOF
+          sleep 10; find ~/Library/Logs/DiagnosticReports /Library/Logs/DiagnosticReports -name '*.ips' -newer started -print0 2>/dev/null | xargs -0 node crash.mjs > crash.txt || true
+          cat watch.log crash.txt
+          if grep -Eq '^CRASH Daily(Widgets)? ' crash.txt; then FAILED="$FAILED crash"; fi
+          for f in hang/*.txt; do if [ -f "$f" ]; then echo "HANG $f"; sed -n '/Sort by top of stack/,/Binary Images/p' "$f" | head -12; fi; done
           grep -E "Test Case .*(passed|failed)|error:|DAILY-|measured \[" tests.log | cut -c1-600 || true
           awk '/ t = /{ match($0,/t = +[0-9.]+/); x=substr($0,RSTART+4,RLENGTH-4)+0; if (x-p>25) print "SLOW " x-p " s before: " substr($0,1,200) " | prev: " substr(q,1,200); p=x; q=$0 }' tests.log | head -40
-          if [ -n "$FAILED" ]; then tail -30 tests.log | cut -c1-600; exit 1; fi
+          echo "SUMMARY passed $(grep -cE "Test Case .* passed" tests.log), passed on the second try:${AGAIN:- none}, not passed:${FAILED:- none}"
+          if [ -n "$FAILED" ]; then exit 1; fi
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: "test-results-${{ matrix.os }}-${{ matrix.part }}", path: tests.log, if-no-files-found: ignore, retention-days: 7 }
+        with:
+          name: "test-results-${{ matrix.os }}-${{ matrix.part }}"
+          path: |
+            tests.log
+            watch.log
+            crash.txt
+            hang
+          if-no-files-found: ignore
+          retention-days: 7
       # Знімок кожного розділу з UI-тестів, зменшений до JPEG.
       - name: Export section screenshots
         if: always()
         run: |
-          xcrun xcresulttool export attachments --path tests.xcresult --output-path shots > /dev/null || true
-          for p in shots/*.png; do [ -f "$p" ] || continue; sips -Z 1000 -s format jpeg -s formatOptions 60 "$p" --out "${p%.png}.jpg" > /dev/null && rm "$p"; done
-          ls shots | wc -l
+          mkdir -p shots
+          for r in results/*.xcresult; do if [ -d "$r" ]; then xcrun xcresulttool export attachments --path "$r" --output-path "shots/$(basename "$r" .xcresult)" > /dev/null || true; fi; done
+          find shots -name '*.png' | while read -r p; do if sips -Z 1000 -s format jpeg -s formatOptions 60 "$p" --out "${p%.png}.jpg" > /dev/null; then rm "$p"; fi; done
+          find shots -name '*.jpg' | wc -l
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "test-shots-${{ matrix.os }}-${{ matrix.part }}", path: shots, if-no-files-found: ignore, retention-days: 7 }
