@@ -115,9 +115,9 @@ var N = (function () {
     var d = db.state.days[key] || {}, over = d.over || {}, W = E.workFor(db, key), g = E.session(db, key, 'gym'), s = E.session(db, key, 'spanish'), L = E.lessons(db, key), P = E.periodAt(db, key);
     var pair = function (x) { return x ? [E.hm(x.s), E.hm(x.e)] : []; }, S = (d.b || {}).work, fact = d.fact || {}, br = Object.assign({}, W ? W.p.breaks : {}, over.breaks);
     var changed = Object.keys(over); if (d.wake) changed.push('wake'); if (d.homeAt) changed.push('home'); if (d.fact) changed.push('fact'); if (d.conf) changed.push('conf'); changed = changed.concat(Object.keys(d.flags || {}));
-    return { wake: E.hm(D.wakeAt), bed: E.hm(D.bed), leave: W ? E.hm(W.leave) : D.out ? E.hm(D.out.leave) : '', home: D.home != null ? E.hm(D.home) : '', gym: pair(g), spanish: pair(s), work: pair(W), college: pair(L),
+    return { wake: E.hm(D.wake.wake), bed: E.hm(D.bed), leave: W ? E.hm(W.leave) : D.out ? E.hm(D.out.leave) : '', home: D.home != null ? E.hm(D.home) : '', gym: pair(g), spanish: pair(s), work: pair(W), college: pair(L),
       period: P ? P.name : '', planned: !!P && E.workPlanned(db, key, P), extra: !!(W && W.extra), done: !!(fact.e || (S && S.st === 'done')), factS: fact.s || (W ? E.hm(W.s) : ''), factE: fact.e || (S && S.st === 'done' ? E.hm(S.at) : W ? E.hm(W.e) : ''),
-      lead: D.lead, short: !!(over.shortEve || db.cfg.week.eveningShort), diffs: diffs(key),
+      lead: D.lead, short: E.shortFor(db, key), diffs: diffs(key),
       breakSnack: br.snack1 || '', breakLunch: br.lunch || '', changed: changed };
   }
   // Ручні правки дати, які з'явилися раніше за шаблон: показуємо обидва варіанти, вибирає користувач.
@@ -154,19 +154,25 @@ var N = (function () {
   }
 
   // ---------- підйом і сон ----------
-  var WD = ['неділю', 'понеділок', 'вівторок', 'середу', 'четвер', 'п’ятницю', 'суботу'];
+  var WD = ['Кожна неділя', 'Кожен понеділок', 'Кожен вівторок', 'Кожна середа', 'Кожен четвер', 'Кожна п’ятниця', 'Кожна субота'];
   function why(src, key) {
     var T = E.tplAt(db, key), P = E.periodAt(db, key), dow = E.dowOf(key);
     return src === 'date' ? 'Змінено лише для цієї дати' : src === 'template' ? (T ? T.range.name + ' · шаблон «' + (T.name || '') + '»' : '') : src === 'period' ? (P ? P.name : 'Практика') + ': за часом виходу' : src === 'off' ? 'Вихідний без шаблону канікул' : 'Звичайний тиждень, ' + E.DAYS[dow].toLowerCase();
   }
   function sleep(key) {
     var nx = E.addDays(key, 1), w = E.wakeFor(db, key), n = E.wakeFor(db, nx), b = E.bedInfo(db, key), bed = E.bedFor(db, key), T = E.tplAt(db, key), W = E.workFor(db, key), D = E.buildDay(db, key, -1), a = E.alarmPlan(db, key), an = E.alarmPlan(db, nx), d = db.state.days[key] || {}, o = d.over || {};
+    // Для області «Ці канікули» — останні години періоду, а не ті, з якими минає вибраний день.
+    var dow = E.dowOf(key), R = T ? E.tplWith(db, T.id, ((db.cfg.offPlan || {})[T.range.from] || {}).set) : null;
+    // Нагадування мовчить з однієї з трьох причин: сповіщення вимкнено, цей вид вимкнено, у вихідні будні його не просили.
+    var A = db.cfg.notify || {}, off = !A.on ? 'all' : (A.cats || {}).wake === false ? 'cat' : a.wake == null ? 'off' : '';
     var ch = []; if (d.wake) ch.push('wake'); ['bed', 'lead', 'shortEve'].forEach(function (x) { if (o[x] != null) ch.push(x); }); var set = T ? ((db.cfg.offPlan || {})[T.range.from] || {}).set || {} : {};
     return J({ key: key, day: E.DAYS[E.dowOf(key)], mode: E.dayInfo(db, key).label, tpl: T ? T.name || '' : '', range: T ? T.range.name : W ? W.p.name : '', rangeFrom: T ? T.range.from : W ? W.p.from : '', rangeTo: T ? T.range.to : W ? W.p.to : '', canRange: !!(T || W),
-      wake: E.hm(w.wake), wakeWhy: why(w.src, key), bed: E.hm(bed), bedWhy: why(b.src, key), lead: D.lead, eve: E.hm(Math.min(1440, bed) - D.lead), short: !!(o.shortEve || db.cfg.week.eveningShort), nextWake: E.hm(n.wake), nextWhy: why(n.src, nx),
-      sleepMin: Math.round((ms(nx, n.wake) - ms(key, bed)) / 60000), remind: a.wake != null, nextRemind: an.wake != null, recommended: w.rec !== w.plan ? E.hm(w.rec) : '', leave: w.leave != null ? E.hm(w.leave) : '', woke: d.woke != null ? E.hm(d.woke) : '',
-      changed: ch, rangeChanged: Object.keys(set), weekday: WD[E.dowOf(key)],
-      steps: D.blocks.filter(function (x) { return x.group === 'pm'; }).map(function (x) { return { id: x.id, t: x.title, s: E.hm(x.s), e: E.hm(x.e), min: x.e - x.s }; }) });
+      wake: E.hm(w.wake), wakeWhy: why(w.src, key), bed: E.hm(bed), bedWhy: why(b.src, key), lead: D.lead, eve: E.hm(Math.min(1440, bed) - D.lead), short: E.shortFor(db, key), nextWake: E.hm(n.wake), nextWhy: why(n.src, nx),
+      sleepMin: Math.round((ms(nx, n.wake) - ms(key, bed)) / 60000), remind: !off, nextRemind: an.wake != null && off !== 'all' && off !== 'cat', recommended: w.rec !== w.plan ? E.hm(w.rec) : '', leave: w.leave != null ? E.hm(w.leave) : '', woke: d.woke != null ? E.hm(d.woke) : '',
+      changed: ch, rangeChanged: Object.keys(set),
+      // Звичайний тиждень: будній вихідний без шаблону має власну годину, спільну для всіх таких днів.
+      weekday: /\.off$/.test(sleepPath(key, 'week', 'wake')) ? 'Кожен вихідний серед тижня' : WD[dow], weekWake: get(db.cfg, sleepPath(key, 'week', 'wake')) || E.hm(w.wake), weekBed: get(db.cfg, sleepPath(key, 'week', 'bed')) || E.hm(bed), weekLead: +db.cfg.week.eveningLead || 45,
+      remindOff: off, offAlarm: !!w.off && !d.wake, rangeWake: R ? E.byDow(R.wake, dow) || E.hm(w.wake) : E.hm(w.wake), rangeBed: R ? E.byDow(R.bed, dow) || E.hm(bed) : E.hm(bed), rangeLead: R ? +(R.lead || db.cfg.week.eveningLead) || 45 : D.lead, steps: D.blocks.filter(function (x) { return x.group === 'pm'; }).map(function (x) { return { id: x.id, t: x.title, s: E.hm(x.s), e: E.hm(x.e), min: x.e - x.s }; }) });
   }
   // Де лежить значення для вибраної області: дата, цей період або звичайний тиждень.
   function sleepPath(key, scope, field) {
@@ -174,29 +180,134 @@ var N = (function () {
     if (scope === 'range') return T ? 'offPlan.' + T.range.from + '.set.' + field : W && (field === 'wake' || field === 'bed') ? 'periods.' + W.p.id + '.' + field : '';
     return field === 'lead' ? 'week.eveningLead' : field === 'shortEve' ? 'week.eveningShort' : 'week.' + field + '.' + dk;
   }
-  function setSleep(key, scope, field, valueJSON) {
+  function setSleep(key, scope, field, valueJSON, t) {
     var v = JSON.parse(valueJSON), time = field === 'wake' || field === 'bed';
     if (time && !/^([01]\d|2[0-3]):[0-5]\d$/.test(String(v))) return J({ ok: false, err: 'Перевір час' });
     if (field === 'bed' && E.m(v) >= 360 && E.m(v) < 1080) return J({ ok: false, err: 'Час сну має бути між 18:00 і 05:59' });
     if (field === 'lead' && !(v >= 15 && v <= 180)) return J({ ok: false, err: 'Вечірня підготовка — від 15 до 180 хв' });
     if (field === 'wake' && E.m(v) > E.bedFor(db, key) - E.leadFor(db, key) - 60) return J({ ok: false, err: 'Підйом має бути раніше за вечірню підготовку' });
-    if (scope === 'date') { var d = E.dayW(db, key); if (field === 'wake') d.wake = v; else { d.over = d.over || {}; d.over[field] = v; } return J({ ok: true }); }
+    if (scope === 'date') { var d = E.dayW(db, key); if (field === 'wake') d.wake = v; else { d.over = d.over || {}; if (field === 'shortEve' && !!v === !!db.cfg.week.eveningShort) delete d.over.shortEve; else d.over[field] = v; } return J({ ok: true }); }
+    var T = scope === 'range' ? E.tplAt(db, key) : null; if (T && field === 'shortEve') return J({ ok: false, err: 'Скорочена рутина діє для дати або звичайного тижня' });
+    if (T) return applyRange(t || Date.now(), T.range.from, field, function (set) { if (J0(T.plan[field]) === J0(v)) delete set[field]; else set[field] = v; });
     var p = sleepPath(key, scope, field); return p ? setPath(p, valueJSON) : J({ ok: false, err: 'Для цього дня немає окремого періоду' });
   }
   // Перегляд перед скиданням: що було, що стане й чи є що скидати. do_ = true — скинути лише цю годину.
-  function resetSleep(key, scope, field, do_) {
-    var show = function () { var x = JSON.parse(sleep(key)); return field === 'wake' ? x.wake : field === 'bed' ? x.bed : field === 'lead' ? x.lead + ' хв' : x.short ? 'скорочена' : 'повна'; };
+  function resetSleep(key, scope, field, do_, t) {
+    var at = key, show = function () { var x = JSON.parse(sleep(at)), k = scope === 'week'; return field === 'wake' ? (k ? x.weekWake : x.wake) : field === 'bed' ? (k ? x.weekBed : x.bed) : field === 'lead' ? (k ? x.weekLead : x.lead) + ' хв' : (k ? db.cfg.week.eveningShort : x.short) ? 'скорочена' : 'повна'; };
+    var T = scope === 'range' ? E.tplAt(db, key) : null, q = scope === 'date' ? '' : sleepPath(key, scope, field), dd = db.state.days[key] || {};
+    // Нічого не змінювали — нічого й перевіряти: екран питає про це під час кожного перемальовування.
+    if (scope === 'date' ? (field === 'wake' ? dd.wake : (dd.over || {})[field]) == null : !q || J(get(db.cfg, q)) === J(get(DEF, q))) return J({ ok: true, err: '', any: false, from: '', to: '', msg: '' });
     var c0 = db.cfg, d0 = db.state.days[key] ? E.clone(db.state.days[key]) : null, was = show(), any = false, res = { ok: true };
     if (scope === 'date') { var d = db.state.days[key]; if (d) { if (field === 'wake') { any = d.wake != null; delete d.wake; } else if (d.over) { any = d.over[field] != null; delete d.over[field]; } } }
-    else { var p = sleepPath(key, scope, field); if (p) { var a = J(get(db.cfg, p)); res = JSON.parse(resetPath(p)); any = a !== J(get(db.cfg, p)); } }
+    else { var a = J(get(db.cfg, q)); res = JSON.parse(T ? resetRange(t || Date.now(), T.range.from, field) : resetPath(q)); any = a !== J(get(db.cfg, q));
+      // Для періоду показуємо перший день, який справді зміниться: сьогоднішній міг уже минути.
+      if (T && any && res.ok) { var c1 = db.cfg, st = db.state; for (var g = key; g <= T.range.to; g = E.addDays(g, 1)) if (J0(slotAt({ cfg: c0, state: st }, g, field)) !== J0(slotAt({ cfg: c1, state: st }, g, field))) { at = g; break; } db.cfg = c0; was = show(); db.cfg = c1; } }
     var to = show(); if (!do_ || !res.ok) { db.cfg = c0; if (d0) db.state.days[key] = d0; }
-    return J({ ok: !!res.ok, err: res.err || '', any: any, from: was, to: to });
+    return J({ ok: !!res.ok, err: res.err || '', any: any, from: was, to: to, msg: res.msg || '' });
   }
   function get(o, path) { String(path).split('.').forEach(function (k) { o = o == null ? undefined : o[k]; }); return o === undefined ? null : o; }
 
   // ---------- канікули й шаблони ----------
   function ranges() {
     return J((db.cfg.calendar.off || []).map(function (o) { var p = (db.cfg.offPlan || {})[o.from] || {}, t = (db.cfg.templates || {})[p.tpl]; return { from: o.from, to: o.to, name: o.name, kind: o.kind || 'vacation', tpl: t ? p.tpl : '', tplName: t ? t.name || p.tpl : '', suggest: o.kind === 'vacation' && !t && (db.cfg.templates || {})[db.cfg.offDefault] ? db.cfg.offDefault : '', changed: Object.keys(p.set || {}).length > 0 }; }));
+  }
+  // ---------- години всього періоду ----------
+  // Зміна діє від дня D: минулі дні лишаються з тими годинами, з якими минули (offPlan[…].was = [{ to, set }]).
+  function rangeAt(c, from) { return (c.calendar.off || []).find(function (o) { return o.from === from && (o.kind || 'vacation') === 'vacation'; }) || null; }
+  function tidy(set) {
+    ['gym', 'spanish'].forEach(function (k) { if (set[k] && !Object.keys(set[k]).length) delete set[k]; });
+    if (set.chores) { Object.keys(set.chores).forEach(function (k) { if (!Object.keys(set.chores[k] || {}).length) delete set.chores[k]; }); if (!Object.keys(set.chores).length) delete set.chores; }
+  }
+  function editRange(c, from, D, change) {
+    var p = c.offPlan[from], prev = E.addDays(D, -1), segs = (p.was || []).concat([{ to: '9999-12-31', set: p.set }]).map(function (w) { return { to: w.to, set: E.clone(w.set || {}) }; });
+    if (D > from && !segs.some(function (w) { return w.to === prev; })) { var i = segs.findIndex(function (w) { return w.to >= D; }); segs.splice(i, 0, { to: prev, set: E.clone(segs[i].set) }); }
+    segs.forEach(function (w) { if (w.to >= D) { change(w.set); tidy(w.set); } });
+    var out = []; segs.forEach(function (w) { var l = out[out.length - 1]; if (w.to < from) return; if (l && E.diff(l.set, w.set) === undefined) l.to = w.to; else out.push(w); });
+    var cur = out.pop().set; if (Object.keys(cur).length) p.set = cur; else delete p.set; if (out.length) p.was = out; else delete p.was;
+  }
+  // Години справи цього дня. Порівняння старих і нових показує, чи зачепить зміна те, що вже почалося.
+  function slotAt(n, key, what) {
+    var T = E.tplAt(n, key), x; if (what === 'wake') return [E.wakeFor(n, key).wake];
+    if (what === 'bed' || what === 'lead') return [E.bedFor(n, key) - E.leadFor(n, key), E.bedFor(n, key)];
+    if (what === 'gym' || what === 'spanish') { x = E.session(n, key, what); return x ? [x.s, x.e, x.name] : null; }
+    x = ((T && T.chores) || n.cfg.chores || {})[what]; return x && x.day === E.dowOf(key) ? [E.m(x.start), E.m(x.end)] : null;
+  }
+  function applyRange(t, from, what, change) {
+    var o = rangeAt(db.cfg, from), p = (db.cfg.offPlan || {})[from], today = todayKey(t), now = E.minOf(new Date(t)), msg = '';
+    if (!o || !p || !(db.cfg.templates || {})[p.tpl]) return J({ ok: false, err: 'Період або його шаблон не знайдено' });
+    if (o.to < today) return J({ ok: false, err: 'Цей період уже минув, його дні не змінюються' });
+    var make = function (D) { var c = E.clone(db.cfg); editRange(c, from, D, change); return { cfg: c, state: db.state }; }, D = today > from ? today : from, n = make(D);
+    var a = slotAt(db, D, what), b = slotAt(n, D, what), d = db.state.days[D] || {}, S = d.b || {};
+    if (D === today && J0(a) !== J0(b)) {
+      var marks = { gym: ['gym', 'gym-prep', 'gym-go'], spanish: ['spanish', 'sp-prep'] }[what] || [what];
+      if (Math.min(a ? a[0] : 9999, b ? b[0] : 9999) <= now || (what === 'wake' && d.woke != null) || marks.some(function (id) { return S[id] && (S[id].st || S[id].step || S[id].ext); })) {
+        // Сьогодні ця справа вже почалася: решта днів змінюється, а сьогоднішній лишається таким, яким минає.
+        D = E.addDays(today, 1); if (D <= o.to) n = make(D);
+        var hit = false; for (var q = D; q <= o.to && !hit; q = E.addDays(q, 1)) hit = J0(slotAt(db, q, what)) !== J0(slotAt(n, q, what));
+        if (!hit) return J({ ok: false, err: 'Сьогодні вже запізно, а до кінця періоду інших таких днів немає. Сьогоднішній день можна змінити в «Календарі».' });
+        msg = 'Діє з ' + E.shortDate(D) + '. Сьогоднішній день не змінено.';
+      }
+    }
+    var r = JSON.parse(setCfg(J0(n.cfg))); if (r.ok) { r.msg = msg; r.id = D; } return J(r);
+  }
+  var TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+  function badPair(s, e) { return !TIME.test(String(s)) || !TIME.test(String(e)) ? 'Перевір час' : E.m(s) < E.m(e) ? '' : 'Кінець має бути пізніше за початок'; }
+  // gym, spanish: { <день>: [початок, кінець, назва] | null }. shopping, mealprep: { day, start, end }, day: -1 — без справи.
+  function setRange(t, from, what, json) {
+    var v = JSON.parse(json) || {}, T = (db.cfg.templates || {})[((db.cfg.offPlan || {})[from] || {}).tpl] || {}, err = '';
+    if (what === 'gym' || what === 'spanish') {
+      var keys = Object.keys(v); keys.forEach(function (k) { if (!/^[0-6]$/.test(k)) err = 'Невідомий день'; else if (v[k]) err = err || badPair(v[k][0], v[k][1]); });
+      if (err || !keys.length) return J({ ok: false, err: err || 'Нічого не змінено' });
+      return applyRange(t, from, what, function (set) {
+        var S = set[what] = set[what] || {};
+        keys.forEach(function (k) { var base = (T[what] || {})[k] || null, x = v[k] ? [v[k][0], v[k][1]].concat(v[k][2] ? [v[k][2]] : (base || []).slice(2)) : null; if (J0(x) === J0(base)) delete S[k]; else S[k] = x; });
+      });
+    }
+    if (what !== 'shopping' && what !== 'mealprep') return J({ ok: false, err: 'Невідома справа' });
+    if (v.day !== -1) { err = !(v.day >= 0 && v.day <= 6) ? 'Невідомий день' : badPair(v.start, v.end); if (err) return J({ ok: false, err: err }); }
+    return applyRange(t, from, what, function (set) {
+      var base = (T.chores || db.cfg.chores || {})[what] || {}, x = {}; ['day', 'start', 'end'].forEach(function (k) { if (v[k] !== undefined && v[k] !== base[k] && (k === 'day' || v.day !== -1)) x[k] = v[k]; });
+      set.chores = set.chores || {}; set.chores[what] = x;
+    });
+  }
+  // Повернути одну справу до шаблону (або до того, що прийшло з файлом даних).
+  function resetRange(t, from, what) {
+    var p = (db.cfg.offPlan || {})[from] || {}, d = ((DEF || {}).offPlan || {})[from] || {}, base = d.tpl === p.tpl ? d.set || {} : {}, chore = what === 'shopping' || what === 'mealprep';
+    return applyRange(t, from, what, function (set) {
+      if (!chore) { if (base[what] !== undefined) set[what] = E.clone(base[what]); else delete set[what]; return; }
+      var b = (base.chores || {})[what]; set.chores = set.chores || {}; if (b) set.chores[what] = E.clone(b); else delete set.chores[what];
+    });
+  }
+  // Години періоду для редактора: що діє від сьогодні, що змінено проти шаблону, що накладається й які дати змінено окремо.
+  function rangePlan(t, from) {
+    var o = rangeAt(db.cfg, from), p = (db.cfg.offPlan || {})[from] || {}, B = (db.cfg.templates || {})[p.tpl]; if (!o || !B) return J(null);
+    var today = todayKey(t), T = E.tplWith(db, p.tpl, p.set), q = today > o.from && today <= o.to ? today : o.from, days = [], left = {}, own = [];
+    for (; q <= o.to; q = E.addDays(q, 1)) { days.push(q); left[E.dowOf(q)] = true; }
+    var week = [1, 2, 3, 4, 5, 6, 0].filter(function (w) { return left[w]; }), one = function (v) { return typeof v === 'string' ? v : (v || {}).all || ''; };
+    var slots = function (what) {
+      var cur = T[what] || {}, base = B[what] || {}, all = [1, 2, 3, 4, 5, 6, 0], pick = function (O) { var k = all.find(function (w) { return O[w]; }); return k == null ? null : O[k]; }, usual = (db.cfg[what] || {}).sessions || {};
+      var any = pick(cur) || pick(base), used = all.filter(function (w) { return cur[w]; }).map(function (w) { return cur[w][2]; }), names = all.concat(all).map(function (w, i) { return ((i < 7 ? base : usual)[w] || [])[2]; }).filter(Boolean);
+      return week.map(function (w) {
+        var x = cur[w], z = x || base[w] || any || usual[w] || pick(usual) || ['12:00', '13:00'], name = what !== 'gym' ? '' : (x || base[w] || [])[2] || names.find(function (n) { return used.indexOf(n) < 0; }) || names[0] || 'Тренування';
+        return { dow: w, day: E.DAYS[w], on: !!x, s: z[0], e: z[1], name: name, changed: J0(x || null) !== J0(base[w] || null) };
+      });
+    };
+    var C = db.cfg.chores || {}, CB = B.chores || C, CN = T.chores || C;
+    var chores = [['shopping', 'Закупи'], ['mealprep', 'Заготовки']].filter(function (k) { return C[k[0]] || CB[k[0]] || CN[k[0]]; }).map(function (k) {
+      var b = CB[k[0]] || { day: -1 }, x = CN[k[0]] || { day: -1 }, z = Object.assign({}, C[k[0]], b, x), on = x.day >= 0;
+      return { id: k[0], title: k[1], on: on, day: on ? x.day : b.day >= 0 ? b.day : (C[k[0]] || {}).day >= 0 ? C[k[0]].day : 6, s: z.start || '12:00', e: z.end || '13:00', changed: ['day', 'start', 'end'].some(function (f) { return (x[f] == null ? '' : x[f]) !== (b[f] == null ? '' : b[f]); }) };
+    });
+    var gym = slots('gym'), spanish = slots('spanish'), walk = (db.cfg.gym || {}).walkMin || 0, warn = [];
+    week.forEach(function (w) {
+      var L = []; gym.forEach(function (x) { if (x.on && x.dow === w) L.push({ t: 'Тренування', s: E.m(x.s), e: E.m(x.e), pad: walk }); }); spanish.forEach(function (x) { if (x.on && x.dow === w) L.push({ t: 'Іспанська', s: E.m(x.s), e: E.m(x.e), pad: 0 }); });
+      chores.forEach(function (x) { if (x.on && x.day === w) L.push({ t: x.title, s: E.m(x.s), e: E.m(x.e), pad: 0 }); }); L.sort(function (a, b) { return a.s - b.s; });
+      for (var i = 0; i < L.length; i++) for (var j = i + 1; j < L.length; j++) if (L[j].s - L[j].pad < L[i].e + L[i].pad) warn.push(E.DAYS[w] + ': «' + L[i].t + '» до ' + E.hm(L[i].e) + ' і «' + L[j].t + '» з ' + E.hm(L[j].s) + (L[j].s < L[i].e ? ' накладаються.' : ' — бракує часу на дорогу.'));
+    });
+    days.forEach(function (k) {
+      var d = db.state.days[k]; if (!d) return; var v = d.over || {}, f = d.flags || {}, S = d.b || {}, gone = function (id) { return (S[id] || {}).st === 'cancelled' || (v.at || {})[id] != null; };
+      [['gym', v.gym || f.noGym || f.sick || gone('gym')], ['spanish', v.spanish || f.noSpanish || gone('spanish')], ['shopping', gone('shopping')], ['mealprep', gone('mealprep')], ['sleep', d.wake || v.bed]].forEach(function (x) { if (x[1]) own.push({ key: k, what: x[0] }); });
+    });
+    return J({ from: o.from, to: o.to, name: o.name, tpl: p.tpl, tplName: B.name || p.tpl, past: o.to < today, wake: one(T.wake), bed: one(T.bed), sleepChanged: ['wake', 'bed', 'lead'].some(function (k) { return (p.set || {})[k] !== undefined; }), gym: gym, spanish: spanish, chores: chores, warn: warn, own: own });
   }
   function templates() { return J(Object.keys(db.cfg.templates || {}).map(function (id) { var t = db.cfg.templates[id]; return { id: id, name: t.name || id, wake: typeof t.wake === 'string' ? t.wake : (t.wake || {}).all || '', bed: typeof t.bed === 'string' ? t.bed : (t.bed || {}).all || '', def: db.cfg.offDefault === id }; })); }
   function copyTemplate(id, name) { var c = E.clone(db.cfg), n = 't' + Date.now().toString(36); if (!(c.templates || {})[id]) return J({ ok: false, err: 'Шаблон не знайдено' }); c.templates[n] = E.clone(c.templates[id]); c.templates[n].name = name || c.templates[id].name + ' · копія'; var x = JSON.parse(setCfg(J0(c))); x.id = n; return J(x); }
@@ -322,7 +433,11 @@ var N = (function () {
     var plain = { cfg: Object.assign({}, n.cfg, { offPlan: {}, calendar: Object.assign({}, n.cfg.calendar, { off: [] }) }), state: { days: {}, events: [], tasks: [], hist: {}, shop: (n.state || {}).shop } };
     for (var z = 0, w = E.keyOf(new Date()); z < 7; z++, w = E.addDays(w, 1)) { var W = E.buildDay(plain, w, -1); if (!isFinite(W.wakeAt) || !isFinite(W.bed) || W.blocks.some(function (b) { return !isFinite(b.s) || !isFinite(b.e); })) throw new Error('Звичайний тиждень: некоректний час'); }
     // Шаблон канікул перевіряється на першому, середньому й останньому тижні свого діапазону.
-    Object.keys(n.cfg.offPlan || {}).forEach(function (from) { var o = E.offAt(n, from), T = E.tplAt(n, from); if (!o || !T) return; for (var j = 0, q = from; j < 7 && q <= o.to; j++, q = E.addDays(q, 1)) { var D = E.buildDay(n, q, -1); if (!isFinite(D.wakeAt) || !isFinite(D.bed)) throw new Error('Шаблон канікул: некоректний час'); D.blocks.forEach(function (b) { if (!isFinite(b.s) || !isFinite(b.e) || b.title == null) throw new Error('Шаблон канікул не будується: ' + q + ' ' + b.id); }); } });
+    Object.keys(n.cfg.offPlan || {}).forEach(function (from) { var o = E.offAt(n, from), T = E.tplAt(n, from); if (!o || !T) return;
+      // Тиждень від початку й тиждень після кожної зміни годин: саме там діють різні значення.
+      [from].concat((n.cfg.offPlan[from].was || []).map(function (w) { return E.addDays(w.to, 1); })).forEach(function (s) {
+        for (var j = 0, q = s; j < 7 && q <= o.to; j++, q = E.addDays(q, 1)) { var D = E.buildDay(n, q, -1); if (!isFinite(D.wakeAt) || !isFinite(D.bed)) throw new Error('Шаблон канікул: некоректний час'); D.blocks.forEach(function (b) { if (!isFinite(b.s) || !isFinite(b.e) || b.title == null) throw new Error('Шаблон канікул не будується: ' + q + ' ' + b.id); }); }
+      }); });
     var v = E.view(n, new Date()); if (/NaN|undefined/.test(J([v.time, v.title, v.until]))) throw new Error('Некоректні дані');
     E.notifications(n, new Date(), 2);
   }
@@ -354,8 +469,11 @@ var N = (function () {
   function setDay(key, field, valueJSON) {
     var v = JSON.parse(valueJSON), bad = function (x) { return Array.isArray(x) && !(E.m(x[0]) < E.m(x[1])); };
     if ((field === 'over' && v && Object.keys(v).some(function (k) { return bad(v[k]); })) || (field === 'fact' && v && v.s && v.e && bad([v.s, v.e]))) return J({ ok: false, err: 'Кінець має бути пізніше за початок' });
+    if (field === 'woke' && v && !(TIME.test(String(v)) && E.m(v) >= 180 && E.m(v) < 900)) return J({ ok: false, err: 'Час підйому — від 03:00 до 14:59' });
     var d = E.dayW(db, key);
     if (field === 'wake') { if (v) d.wake = v; else delete d.wake; }
+    // Коли справді встав: факт дня, окремий від запланованого підйому.
+    else if (field === 'woke') { if (v) d.woke = E.m(v); else delete d.woke; }
     else if (field === 'over') { d.over = d.over || {}; for (var k in v) { if (v[k]) d.over[k] = v[k]; else delete d.over[k]; } }
     else if (field === 'flag') { if (d.flags[v.f] === v.on) return J({ ok: true }); if (v.on) d.flags[v.f] = true; else delete d.flags[v.f]; }
     else if (field === 'home') { if (v) d.homeAt = v; else delete d.homeAt; }
@@ -384,7 +502,7 @@ var N = (function () {
     c.calendar.off = (c.calendar.off || []).filter(function (o) { return !(o.from === old.from && o.to === old.to && o.name === old.name); });
     if (!x.remove && kind === 'vacation' && c.calendar.off.some(function (o) { return o.kind === 'vacation' && o.from <= x.to && x.from <= o.to; })) return J({ ok: false, err: 'Ці дати перетинаються з іншими канікулами' });
     c.offPlan = c.offPlan || {}; var bound = c.offPlan[old.from]; if (x.remove || x.old) delete c.offPlan[old.from];
-    if (!x.remove && x.tpl !== undefined ? x.tpl : bound && !x.remove) { c.offPlan[x.from] = x.tpl === undefined ? bound : { tpl: x.tpl }; if (bound && bound.tpl === c.offPlan[x.from].tpl && bound.set) c.offPlan[x.from].set = bound.set; }
+    if (!x.remove && x.tpl !== undefined ? x.tpl : bound && !x.remove) { c.offPlan[x.from] = x.tpl === undefined ? bound : { tpl: x.tpl }; var np = c.offPlan[x.from]; if (bound && bound.tpl === np.tpl) { if (bound.set) np.set = bound.set; var kept = (bound.was || []).filter(function (w) { return w.to >= x.from; }); if (kept.length) np.was = kept; else delete np.was; } }
     else delete c.offPlan[x.from];
     var isNew = c.offPlan[x.from] && !(bound && bound.tpl);
     if (!x.remove) c.calendar.off.push({ from: x.from, to: x.to, name: x.name || 'Канікули', kind: x.kind || 'vacation' }); c.calendar.off.sort(function (a, b) { return a.from < b.from ? -1 : 1; });
@@ -510,12 +628,12 @@ var N = (function () {
     } catch (e) { return J({ ok: false, err: 'Імпорт несумісний зі збереженими змінами: ' + e.message }); }
   }
 
-  var api = { sig: sig, horizon: horizon, mode: mode, sleep: sleep, setSleep: setSleep, resetSleep: resetSleep, ranges: ranges, templates: templates, copyTemplate: copyTemplate, settle: settle, builds: function () { return E.stat(); }, init: init, pack: pack, view: view, timeline: timeline, day: day, month: month, record: record, stats: stats, act: act, notifications: notifications,
+  var api = { sig: sig, horizon: horizon, mode: mode, sleep: sleep, setSleep: setSleep, resetSleep: resetSleep, ranges: ranges, rangePlan: rangePlan, setRange: setRange, resetRange: resetRange, templates: templates, copyTemplate: copyTemplate, settle: settle, builds: function () { return E.stat(); }, init: init, pack: pack, view: view, timeline: timeline, day: day, month: month, record: record, stats: stats, act: act, notifications: notifications,
     cfg: cfg, defaults: defaults, setCfg: setCfg, setPath: setPath, resetPath: resetPath, saveEvent: saveEvent, deleteEvent: deleteEvent, events: events,
     setDay: setDay, dayState: dayState, toggleItem: toggleItem, setOff: setOff, care: care, meals: meals, dishes: dishes, mealInfo: mealInfo, shop: shop, shopMark: shopMark, shopReset: shopReset,
     college: college, unconfirmed: unconfirmed, importText: importText, importLegacy: importLegacy, reset: reset, checkDefaults: checkDefaults, checkImport: checkImport, prepareImport: prepareImport, asks: asks, answer: answer, work: work, alarm: function (key) { return J(E.alarmPlan(db, key)); } };
   // Збудовані дні пам'ятаються, доки дані не змінилися: будь-яка дія, що пише, починає з чистого кешу.
-  var WRITE = ['init', 'act', 'answer', 'settle', 'setCfg', 'setPath', 'resetPath', 'setSleep', 'resetSleep', 'copyTemplate', 'saveEvent', 'deleteEvent', 'setDay', 'toggleItem', 'setOff', 'shopMark', 'shopReset', 'importText', 'importLegacy', 'reset', 'checkDefaults', 'checkImport', 'prepareImport'];
+  var WRITE = ['init', 'act', 'answer', 'settle', 'setCfg', 'setPath', 'resetPath', 'setSleep', 'resetSleep', 'setRange', 'resetRange', 'copyTemplate', 'saveEvent', 'deleteEvent', 'setDay', 'toggleItem', 'setOff', 'shopMark', 'shopReset', 'importText', 'importLegacy', 'reset', 'checkDefaults', 'checkImport', 'prepareImport'];
   WRITE.forEach(function (n) { var f = api[n]; api[n] = function () { E.memo(null); try { return f.apply(null, arguments); } finally { E.memo(db); } }; });
   return api;
 })();
