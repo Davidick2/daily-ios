@@ -6,11 +6,15 @@ struct SigningInfo {
     let bundle: Bundle
     let signature: [String: Any]?
     let profile: [String: Any]?
+    /// До якої миті діє профіль. У симуляторі профілю немає.
+    let expires: Date?
 
     init(bundle: Bundle) {
         self.bundle = bundle
         self.signature = Self.signedEntitlements(bundle)
-        self.profile = Self.profileEntitlements(bundle)
+        let file = (try? Data(contentsOf: bundle.bundleURL.appendingPathComponent("embedded.mobileprovision"))).flatMap { Self.profile(in: $0) }
+        self.profile = file?["Entitlements"] as? [String: Any]
+        self.expires = file?["ExpirationDate"] as? Date
     }
 
     var signedGroups: [String]? { signature.map { $0["com.apple.security.application-groups"] as? [String] ?? [] } }
@@ -61,13 +65,11 @@ struct SigningInfo {
         return nil
     }
 
-    private static func profileEntitlements(_ bundle: Bundle) -> [String: Any]? {
-        let url = bundle.bundleURL.appendingPathComponent("embedded.mobileprovision")
-        guard let data = try? Data(contentsOf: url),
-              let start = data.range(of: Data("<?xml".utf8)),
-              let end = data.range(of: Data("</plist>".utf8), in: start.lowerBound..<data.endIndex),
-              let result = plist(data.subdata(in: start.lowerBound..<end.upperBound)) else { return nil }
-        return result["Entitlements"] as? [String: Any]
+    /// Профіль — підписаний контейнер, усередині якого лежить звичайний plist.
+    static func profile(in data: Data) -> [String: Any]? {
+        guard let start = data.range(of: Data("<?xml".utf8)),
+              let end = data.range(of: Data("</plist>".utf8), in: start.lowerBound..<data.endIndex) else { return nil }
+        return plist(data.subdata(in: start.lowerBound..<end.upperBound))
     }
 
     static let app = SigningInfo(bundle: DailyShared.appBundle)
@@ -119,5 +121,36 @@ struct SigningInfo {
         lines.append("Обмін через Keychain: " + bridge)
         lines.append("Віджет востаннє читав дані: " + seen)
         return lines.joined(separator: "\n")
+    }
+}
+
+/// Безкоштовний Apple ID підписує програму на 7 днів. Потім iOS її не відкриває, доки підпис не поновлено,
+/// тому Daily показує дату й нагадує заздалегідь.
+enum SigningTerm {
+    static let end: Date? = {
+        #if targetEnvironment(simulator)
+        let a = ProcessInfo.processInfo.arguments
+        if let i = a.firstIndex(of: "--daily-signed-until"), a.indices.contains(i + 1), a[i + 1].count == 16 {
+            return DailyFormat.date(String(a[i + 1].prefix(10)), minute: DailyFormat.minutes(String(a[i + 1].suffix(5))))
+        }
+        #endif
+        return [SigningInfo.app.expires, SigningInfo.widget?.expires].compactMap { $0 }.min()
+    }()
+    static let advice = "Потім iPhone не зможе його відкрити. Підключи телефон до ноутбука й онови Daily у Sideloadly, дані залишаться."
+
+    static func text(_ end: Date) -> String { DailyFormat.dayMonth(end) + ", " + DailyFormat.hm(end) }
+    static func title(_ end: Date) -> String { "Онови Daily до " + text(end) }
+    /// Лишилося не більше двох діб.
+    static func soon(_ now: Date) -> Date? { end.flatMap { $0.timeIntervalSince(now) <= 2 * 86_400 ? $0 : nil } }
+
+    /// Нагадування за два дні й за день до кінця. О тій самій годині, але не раніше 10:00 і не пізніше 21:00.
+    static func reminders(end: Date, now: Date) -> [VNotif] {
+        [2, 1].compactMap { (n: Int) -> VNotif? in
+            guard let day = DailyFormat.calendar.date(byAdding: .day, value: -n, to: end) else { return nil }
+            let minute = min(1260, max(600, DailyFormat.minutes(DailyFormat.hm(day))))
+            let at = DailyFormat.date(DailyFormat.key(day), minute: minute)
+            guard at > now, at < end else { return nil }
+            return VNotif(id: "daily." + DailyFormat.key(at) + ".sign", at: DailyFormat.ms(at), title: title(end), body: advice + " Уже оновлено? Просто відкрий Daily.", cat: "sign", block: "")
+        }
     }
 }

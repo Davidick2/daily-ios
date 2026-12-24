@@ -27,7 +27,7 @@ actor NotificationScheduler {
     }
 
     /// Виходи, заняття й питання плануються на 16 днів, решта заповнює найближчі дні.
-    /// Разом до 60 штук (ліміт iOS — 64). Лише власні id з префіксом daily., без дублікатів.
+    /// Разом до 60 штук і ще два нагадування про підпис (ліміт iOS — 64). Лише власні id з префіксом daily., без дублікатів.
     static let days = 16
     static let limit = 60
     private var syncing = false
@@ -53,7 +53,8 @@ actor NotificationScheduler {
         guard key != lastKey else { return }
         lastKey = key
         DailyPerf.shared.notificationSyncs += 1
-        let want = engine.hasPersonalData ? engine.notifications(from: DailyClock.now, days: Self.days, max: Self.limit) : []
+        var want = engine.hasPersonalData ? engine.notifications(from: DailyClock.now, days: Self.days, max: Self.limit) : []
+        if engine.hasPersonalData, engine.bool("notify.on"), let end = SigningTerm.end { want += SigningTerm.reminders(end: end, now: DailyClock.now) }
         let wantIds = Set(want.map { $0.id })
         let pending = await center.pendingNotificationRequests().filter { $0.identifier.hasPrefix("daily.") }
         var same = Set<String>()

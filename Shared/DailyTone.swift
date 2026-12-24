@@ -38,14 +38,22 @@ enum DailyTone: String, CaseIterable {
         }
     }
 
-    /// Колір значків і тексту.
+    /// Колір значків і тексту. З «Підвищеним контрастом» в iOS — темніший на світлому тлі й світліший на темному, на картці від 8,5:1.
     var color: Color { Color(uiColor: ui) }
     var ui: UIColor {
         let h = hex
         return UIColor { t in
-            let dark = t.userInterfaceStyle == .dark
-            return UIColor(rgb: dark ? h.dark : h.light)
+            let dark = t.userInterfaceStyle == .dark, base = dark ? h.dark : h.light
+            return UIColor(rgb: t.accessibilityContrast == .high ? DailyTone.shifted(base, to: dark ? 255 : 0) : base)
         }
+    }
+    static func shifted(_ rgb: UInt32, to edge: Double) -> UInt32 {
+        var out: UInt32 = 0
+        for s: UInt32 in [16, 8, 0] {
+            let c = Double((rgb >> s) & 0xFF)
+            out |= UInt32((c + (edge - c) * 0.3).rounded()) << s
+        }
+        return out
     }
     /// Тихе тло картки або капсули.
     var soft: Color {
